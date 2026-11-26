@@ -10,6 +10,8 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
+from noise_reduction import reduce_stationary_noise
+
 
 DEFAULT_SEQUENCE = "1234567890"
 
@@ -150,6 +152,9 @@ def process_mix_audio(
     clip_dur_ms=150,
     pre_ms=25,
     hp_cutoff=250,
+    use_denoise=True,
+    noise_strength=1.0,
+    min_gain=0.12,
     overwrite_mode=False,
     use_subfolders=False,
     save_plots=True,
@@ -214,6 +219,25 @@ def process_mix_audio(
             f"   📊 請查看錯誤診斷波形圖確認是哪裡多抓或漏抓: {viz_err}\n"
             f"   💡 調整建議：若漏抓小聲按鍵請調低 --snr (如 --snr 2.5)，若多抓雜音請調高 --snr (如 --snr 4.5)。"
         )
+
+    # Estimate noise only from regions away from detected keystrokes. Onset
+    # detection intentionally happens first so denoising artifacts cannot
+    # create or remove peaks.
+    if use_denoise:
+        try:
+            filtered = reduce_stationary_noise(
+                filtered,
+                sr,
+                peaks,
+                strength=noise_strength,
+                min_gain=min_gain,
+            )
+            print(
+                f"🔇 已套用背景頻譜降噪 (strength={noise_strength:.2f}, "
+                f"min_gain={min_gain:.2f})"
+            )
+        except ValueError as exc:
+            raise ValueError(f"無法進行背景降噪: {exc}") from exc
 
     # 若之前有殘留的 ERROR 圖，成功後自動清除避免混淆
     old_err_plot = os.path.join(viz_dir, f"waveform_mix_ERROR_{base_name}.png")
@@ -364,6 +388,23 @@ def main():
         action="store_true",
         help="若加上此參數，會在 dataset_clean_mix 下再依 1/, 2/... 分建立子資料夾 (預設直接存在 dataset_clean_mix/)",
     )
+    parser.add_argument(
+        "--no-denoise",
+        action="store_true",
+        help="停用自動背景頻譜降噪（僅供比較實驗；預設會自動降噪）",
+    )
+    parser.add_argument(
+        "--noise-strength",
+        type=float,
+        default=1.0,
+        help="頻譜降噪強度 (預設: 1.0；過高可能移除按鍵共鳴)",
+    )
+    parser.add_argument(
+        "--min-gain",
+        type=float,
+        default=0.12,
+        help="最低保留比例 (預設: 0.12，避免過度降噪)",
+    )
     args = parser.parse_args()
 
     all_rows = []
@@ -389,6 +430,9 @@ def main():
                     clip_dur_ms=args.duration,
                     overwrite_mode=use_overwrite,
                     use_subfolders=args.subfolder,
+                    use_denoise=not args.no_denoise,
+                    noise_strength=args.noise_strength,
+                    min_gain=args.min_gain,
                 )
                 all_rows.extend(rows)
         else:
@@ -402,6 +446,9 @@ def main():
                 clip_dur_ms=args.duration,
                 overwrite_mode=args.overwrite,
                 use_subfolders=args.subfolder,
+                use_denoise=not args.no_denoise,
+                noise_strength=args.noise_strength,
+                min_gain=args.min_gain,
             )
             all_rows.extend(rows)
     except ValueError as e:
