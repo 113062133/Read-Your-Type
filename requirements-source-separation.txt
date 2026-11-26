@@ -1,0 +1,3 @@
+# Install in a dedicated virtual environment; ClearVoice downloads the
+# MossFormer2_SE_48K checkpoint on first use.
+clearvoice==0.1.2

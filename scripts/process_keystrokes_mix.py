@@ -10,7 +10,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-from noise_reduction import reduce_stationary_noise
+from speech_source_separation import remove_speech
 
 
 DEFAULT_SEQUENCE = "1234567890"
@@ -152,9 +152,9 @@ def process_mix_audio(
     clip_dur_ms=150,
     pre_ms=25,
     hp_cutoff=250,
-    use_denoise=True,
-    noise_strength=1.0,
-    min_gain=0.12,
+    use_speech_removal=True,
+    vad_aggressiveness=3,
+    speech_subtraction_strength=1.0,
     overwrite_mode=False,
     use_subfolders=False,
     save_plots=True,
@@ -187,8 +187,25 @@ def process_mix_audio(
     audio, sr = sf.read(audio_path)
     if audio.ndim > 1:
         audio = np.mean(audio, axis=1)
+    original_audio = audio.copy()
     total_duration = len(audio) / sr
     print(f"取樣率: {sr} Hz | 總時長: {total_duration:.2f} 秒 | 對應順序: {sequence}")
+
+    # ClearVoice searches the complete recording for speech, then the extracted
+    # speech stem is subtracted to preserve the keyboard/background residual.
+    if use_speech_removal:
+        audio, speech_info = remove_speech(
+            audio,
+            sr,
+            vad_aggressiveness=vad_aggressiveness,
+            subtraction_strength=speech_subtraction_strength,
+        )
+        if speech_info["speech_detected"]:
+            print(
+                "🗣️ 已使用 ClearVoice MossFormer2 搜尋並扣除人聲"
+            )
+        else:
+            print("🗣️ 未偵測到人聲，保留原始音訊")
 
     # 2. 儲存用高通濾波器 (250Hz，保留完整按鍵共鳴供 ML 訓練)
     sos = signal.butter(4, hp_cutoff, 'hp', fs=sr, output='sos')
@@ -210,7 +227,7 @@ def process_mix_audio(
     # 嚴格檢查：必須大於 0 且為 10 (序列長度) 的整數倍，否則報錯且不存檔！
     if num_peaks == 0 or (num_peaks % seq_len != 0):
         viz_err = save_waveform_plot(
-            audio, filtered, sr, peaks, sequence, base_name, viz_dir, is_error=True
+            original_audio, filtered, sr, peaks, sequence, base_name, viz_dir, is_error=True
         )
         raise ValueError(
             f"\n❌ [切分錯誤，已中止存檔！]\n"
@@ -219,25 +236,6 @@ def process_mix_audio(
             f"   📊 請查看錯誤診斷波形圖確認是哪裡多抓或漏抓: {viz_err}\n"
             f"   💡 調整建議：若漏抓小聲按鍵請調低 --snr (如 --snr 2.5)，若多抓雜音請調高 --snr (如 --snr 4.5)。"
         )
-
-    # Estimate noise only from regions away from detected keystrokes. Onset
-    # detection intentionally happens first so denoising artifacts cannot
-    # create or remove peaks.
-    if use_denoise:
-        try:
-            filtered = reduce_stationary_noise(
-                filtered,
-                sr,
-                peaks,
-                strength=noise_strength,
-                min_gain=min_gain,
-            )
-            print(
-                f"🔇 已套用背景頻譜降噪 (strength={noise_strength:.2f}, "
-                f"min_gain={min_gain:.2f})"
-            )
-        except ValueError as exc:
-            raise ValueError(f"無法進行背景降噪: {exc}") from exc
 
     # 若之前有殘留的 ERROR 圖，成功後自動清除避免混淆
     old_err_plot = os.path.join(viz_dir, f"waveform_mix_ERROR_{base_name}.png")
@@ -278,7 +276,7 @@ def process_mix_audio(
         start_samp = max(0, pk - pre_samples)
         end_samp = min(len(audio), start_samp + clip_samples)
 
-        clip_raw = audio[start_samp:end_samp]
+        clip_raw = original_audio[start_samp:end_samp]
         clip_clean = filtered[start_samp:end_samp]
 
         if len(clip_raw) < clip_samples:
@@ -324,14 +322,18 @@ def process_mix_audio(
     # 6. 產生帶有按鍵標籤的波形確認圖
     if save_plots:
         viz_out = save_waveform_plot(
-            audio, filtered, sr, peaks, sequence, base_name, viz_dir, is_error=False
+            original_audio, filtered, sr, peaks, sequence, base_name, viz_dir, is_error=False
         )
         print(f"📊 混合序列波形確認圖已儲存: {viz_out}")
 
     print(f"✅ 成功依序切出 {num_peaks} 個按鍵音檔 -> {dataset_clean_mix_dir}")
-    print(
-        f"   本次產出檔名範圍: {manifest_rows[0]['filename_clean']} ~ {manifest_rows[-1]['filename_clean']}"
-    )
+    if manifest_rows:
+        print(
+            f"   本次產出檔名範圍: {manifest_rows[0]['filename_clean']} ~ "
+            f"{manifest_rows[-1]['filename_clean']}"
+        )
+    else:
+        print("   ⚠️ 本次沒有可加入訓練集的乾淨樣本")
     return manifest_rows
 
 
@@ -389,21 +391,22 @@ def main():
         help="若加上此參數，會在 dataset_clean_mix 下再依 1/, 2/... 分建立子資料夾 (預設直接存在 dataset_clean_mix/)",
     )
     parser.add_argument(
-        "--no-denoise",
+        "--no-speech-removal",
         action="store_true",
-        help="停用自動背景頻譜降噪（僅供比較實驗；預設會自動降噪）",
+        help="停用 test-time 人聲估計與扣除（預設自動執行）",
     )
     parser.add_argument(
-        "--noise-strength",
+        "--vad-mode",
+        type=int,
+        choices=(0, 1, 2, 3),
+        default=3,
+        help="保留供舊指令相容；ClearVoice 會搜尋完整音訊，不再使用 VAD 門檻",
+    )
+    parser.add_argument(
+        "--speech-strength",
         type=float,
         default=1.0,
-        help="頻譜降噪強度 (預設: 1.0；過高可能移除按鍵共鳴)",
-    )
-    parser.add_argument(
-        "--min-gain",
-        type=float,
-        default=0.12,
-        help="最低保留比例 (預設: 0.12，避免過度降噪)",
+        help="估計人聲的扣除強度 (預設: 1.0)",
     )
     args = parser.parse_args()
 
@@ -430,9 +433,9 @@ def main():
                     clip_dur_ms=args.duration,
                     overwrite_mode=use_overwrite,
                     use_subfolders=args.subfolder,
-                    use_denoise=not args.no_denoise,
-                    noise_strength=args.noise_strength,
-                    min_gain=args.min_gain,
+                    use_speech_removal=not args.no_speech_removal,
+                    vad_aggressiveness=args.vad_mode,
+                    speech_subtraction_strength=args.speech_strength,
                 )
                 all_rows.extend(rows)
         else:
@@ -446,9 +449,9 @@ def main():
                 clip_dur_ms=args.duration,
                 overwrite_mode=args.overwrite,
                 use_subfolders=args.subfolder,
-                use_denoise=not args.no_denoise,
-                noise_strength=args.noise_strength,
-                min_gain=args.min_gain,
+                use_speech_removal=not args.no_speech_removal,
+                vad_aggressiveness=args.vad_mode,
+                speech_subtraction_strength=args.speech_strength,
             )
             all_rows.extend(rows)
     except ValueError as e:
