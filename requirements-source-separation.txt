@@ -1,0 +1,7 @@
+# Install this file in a dedicated virtual environment because PyTorch and the
+# pretrained source-separation model are substantially larger than base deps.
+numpy
+scipy
+soundfile
+webrtcvad-wheels
+speechbrain
