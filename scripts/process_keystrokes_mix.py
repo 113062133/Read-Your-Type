@@ -191,8 +191,8 @@ def process_mix_audio(
     total_duration = len(audio) / sr
     print(f"取樣率: {sr} Hz | 總時長: {total_duration:.2f} 秒 | 對應順序: {sequence}")
 
-    # Remove the estimated speech component at test time. VAD limits the
-    # subtraction to voiced regions; non-speech regions remain unchanged.
+    # ClearVoice searches the complete recording for speech, then the extracted
+    # speech stem is subtracted to preserve the keyboard/background residual.
     if use_speech_removal:
         audio, speech_info = remove_speech(
             audio,
@@ -202,8 +202,7 @@ def process_mix_audio(
         )
         if speech_info["speech_detected"]:
             print(
-                f"🗣️ 已估計並扣除人聲；VAD 覆蓋比例: "
-                f"{speech_info['speech_ratio']:.1%}"
+                "🗣️ 已使用 ClearVoice MossFormer2 搜尋並扣除人聲"
             )
         else:
             print("🗣️ 未偵測到人聲，保留原始音訊")
@@ -401,7 +400,7 @@ def main():
         type=int,
         choices=(0, 1, 2, 3),
         default=3,
-        help="WebRTC VAD aggressiveness，0 最寬鬆、3 最嚴格 (預設: 3)",
+        help="保留供舊指令相容；ClearVoice 會搜尋完整音訊，不再使用 VAD 門檻",
     )
     parser.add_argument(
         "--speech-strength",

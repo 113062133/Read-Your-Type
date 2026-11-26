@@ -1,7 +1,3 @@
-# Install this file in a dedicated virtual environment because PyTorch and the
-# pretrained source-separation model are substantially larger than base deps.
-numpy
-scipy
-soundfile
-webrtcvad-wheels
-speechbrain
+# Install in a dedicated virtual environment; ClearVoice downloads the
+# MossFormer2_SE_48K checkpoint on first use.
+clearvoice==0.1.2

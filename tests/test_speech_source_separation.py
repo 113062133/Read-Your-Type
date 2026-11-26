@@ -7,11 +7,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from speech_source_separation import (
-    build_speech_mask,
     remove_speech,
     subtract_estimated_speech,
 )
-from speech_vad import VadFrame
 
 
 class SpeechSourceSeparationTests(unittest.TestCase):
@@ -21,16 +19,6 @@ class SpeechSourceSeparationTests(unittest.TestCase):
         mask = np.array([0.0, 1.0, 1.0, 0.0])
         residual = subtract_estimated_speech(mixture, speech, mask)
         np.testing.assert_allclose(residual, [1.0, 0.6, 0.6, 1.0])
-
-    def test_builds_mask_from_voiced_frames(self):
-        frames = [
-            VadFrame(0.00, 0.03, False),
-            VadFrame(0.03, 0.06, True),
-            VadFrame(0.06, 0.09, False),
-        ]
-        mask = build_speech_mask(frames, num_samples=100, sr=1000, fade_ms=5)
-        self.assertLess(mask[5], 0.1)
-        self.assertGreater(mask[45], 0.9)
 
     def test_pipeline_accepts_injected_speech_estimator(self):
         sr = 16000
@@ -45,6 +33,16 @@ class SpeechSourceSeparationTests(unittest.TestCase):
         residual, info = remove_speech(audio, sr, speech_estimator=estimator)
         np.testing.assert_array_equal(residual, audio)
         self.assertFalse(info["speech_detected"])
+
+    def test_searches_full_recording_without_vad_gating(self):
+        audio = np.ones(8, dtype=np.float64)
+
+        def estimator(mixture, sample_rate):
+            return np.full_like(mixture, 0.25)
+
+        residual, info = remove_speech(audio, 48000, speech_estimator=estimator)
+        np.testing.assert_allclose(residual, 0.75)
+        self.assertTrue(info["speech_detected"])
 
 
 if __name__ == "__main__":

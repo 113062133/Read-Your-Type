@@ -1,30 +1,12 @@
-"""Remove estimated speech while preserving non-speech residual audio."""
+"""Remove ClearVoice-estimated speech while preserving keyboard audio."""
 
 from functools import lru_cache
 from math import gcd
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 from scipy import signal
-
-from speech_vad import detect_speech_frames
-
-
-def build_speech_mask(frames, num_samples, sr, fade_ms=45):
-    """Create a smooth sample-level mask from WebRTC VAD decisions."""
-    mask = np.zeros(num_samples, dtype=np.float64)
-    for frame in frames:
-        if not frame.is_speech:
-            continue
-        start = max(0, int(frame.start_s * sr))
-        end = min(num_samples, int(frame.end_s * sr))
-        mask[start:end] = 1.0
-
-    fade_samples = max(1, int(sr * fade_ms / 1000.0))
-    kernel = np.hanning(2 * fade_samples + 1)
-    kernel /= np.sum(kernel)
-    return np.clip(np.convolve(mask, kernel, mode="same"), 0.0, 1.0)
-
 
 def subtract_estimated_speech(mixture, estimated_speech, speech_mask, strength=1.0):
     """Subtract a speech estimate only where VAD reports speech."""
@@ -46,38 +28,37 @@ def _resample(audio, source_sr, target_sr):
 
 
 @lru_cache(maxsize=1)
-def _load_sepformer():
+def _load_clearvoice():
     try:
-        import torch
-        from speechbrain.inference.separation import SepformerSeparation
-        from speechbrain.utils.fetching import LocalStrategy
+        from clearvoice import ClearVoice
     except ImportError as exc:
         raise ImportError(
             "Speech removal requires the source-separation environment. "
             "Install requirements-source-separation.txt in a virtual environment."
         ) from exc
-
-    model_dir = Path(__file__).resolve().parents[1] / ".model-cache" / "sepformer-whamr"
-    model = SepformerSeparation.from_hparams(
-        source="speechbrain/sepformer-whamr-enhancement",
-        savedir=str(model_dir),
-        local_strategy=LocalStrategy.COPY,
+    return ClearVoice(
+        task="speech_enhancement",
+        model_names=["MossFormer2_SE_48K"],
     )
-    return torch, model
 
 
-def estimate_speech_sepformer(audio, sr):
-    """Estimate speech with SpeechBrain's pretrained WHAMR SepFormer."""
-    torch, model = _load_sepformer()
-    model_sr = int(getattr(model.hparams, "sample_rate", 8000))
-    model_audio = _resample(audio, sr, model_sr)
-    tensor = torch.from_numpy(model_audio.astype(np.float32)).unsqueeze(0)
+def estimate_speech_clearvoice(audio, sr):
+    """Extract speech with ClearVoice MossFormer2_SE_48K."""
+    import soundfile as sf
 
-    with torch.no_grad():
-        estimated = model.separate_batch(tensor)
+    model = _load_clearvoice()
+    with TemporaryDirectory(prefix="clearvoice-") as temp_dir:
+        temp_dir = Path(temp_dir)
+        input_path = temp_dir / "mixture.wav"
+        output_path = temp_dir / "voice.wav"
+        sf.write(input_path, np.asarray(audio, dtype=np.float32), sr)
+        result = model(input_path=str(input_path), online_write=False)
+        model.write(result, output_path=str(output_path))
+        estimated, estimated_sr = sf.read(output_path, always_2d=False)
 
-    estimated = estimated.detach().cpu().numpy().squeeze()
-    estimated = _resample(estimated, model_sr, sr)
+    if estimated.ndim > 1:
+        estimated = np.mean(estimated, axis=1)
+    estimated = _resample(estimated, estimated_sr, sr)
     if len(estimated) < len(audio):
         estimated = np.pad(estimated, (0, len(audio) - len(estimated)))
     return estimated[: len(audio)]
@@ -92,24 +73,26 @@ def remove_speech(
 ):
     """Return non-speech residual and diagnostics for a mono waveform."""
     audio = np.asarray(audio, dtype=np.float64)
-    frames = detect_speech_frames(audio, sr, aggressiveness=vad_aggressiveness)
-    mask = build_speech_mask(frames, len(audio), sr)
-
-    if not np.any(mask > 0.01):
+    if not np.any(np.abs(audio) > 1e-8):
         return audio.copy(), {
             "speech_detected": False,
             "speech_ratio": 0.0,
         }
 
-    estimator = speech_estimator or estimate_speech_sepformer
+    # ClearVoice analyzes the complete recording. Do not gate it with VAD: VAD
+    # was the reason quiet or short speech regions could be missed.
+    estimator = speech_estimator or estimate_speech_clearvoice
     estimated_speech = estimator(audio, sr)
+    speech_mask = np.ones_like(audio)
     residual = subtract_estimated_speech(
         audio,
         estimated_speech,
-        mask,
+        speech_mask,
         strength=subtraction_strength,
     )
+    speech_energy = float(np.mean(np.square(estimated_speech)))
+    mixture_energy = float(np.mean(np.square(audio))) + 1e-12
     return residual, {
-        "speech_detected": True,
-        "speech_ratio": float(np.mean(mask)),
+        "speech_detected": speech_energy > mixture_energy * 1e-6,
+        "speech_ratio": 1.0,
     }
