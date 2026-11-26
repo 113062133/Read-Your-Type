@@ -1,5 +1,7 @@
 # Byte-compiled / optimized / DLL files
 __pycache__/
+.model-cache/
+.venv-separation/
 *.py[codz]
 *$py.class
 
