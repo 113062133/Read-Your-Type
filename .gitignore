@@ -221,3 +221,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# macOS system files
+.DS_Store
+
+# Audio & Keystroke Datasets (Too large for Git repo)
+audio/
+dataset_clean/
+dataset_raw/
+dataset_clean_mix/
+dataset_raw_mix/
+visualizations/
+metadata/
+*.wav
+
