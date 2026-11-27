@@ -135,7 +135,8 @@ PR 指向 `dev` 或 `main` 時，以及推送或合併進這兩個分支後，Gi
 
 - `Frontend build`：安裝鎖定依賴、TypeScript 檢查與正式建置。
 - `Backend smoke check`：安裝依賴、檢查依賴與 Python 語法，啟動 FastAPI 並確認 API 文件可讀取。
+- `Audio regression tests`：驗證音訊切片、正常／噪音資料分流與人聲扣除運算；不下載模型。
 
-PR 的 Checks 頁籤可查看結果。若要強制檢查通過才能合併，需在 GitHub 的 `dev`、`main` 分支規則中，將這兩項設為必要檢查。目前尚未設定部署平台，因此不包含自動部署（CD）。
+PR 的 Checks 頁籤可查看結果。若要強制檢查通過才能合併，需在 GitHub 的 `dev`、`main` 分支規則中，將這三項設為必要檢查。目前尚未設定部署平台，因此不包含自動部署（CD）。
 
 事件設定參考：[GitHub Actions 文件](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)。
