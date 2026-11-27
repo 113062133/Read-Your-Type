@@ -238,3 +238,9 @@ visualizations/
 metadata/
 *.wav
 
+
+# Web demo build and development artifacts
+node_modules/
+*.tsbuildinfo
+.env.*
+!.env.example
