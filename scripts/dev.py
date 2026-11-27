@@ -15,7 +15,7 @@ def main():
     python = ROOT / "backend/.venv/bin/python"
     vite = ROOT / "frontend/node_modules/vite/bin/vite.js"
     if not python.exists() or not vite.exists():
-        print("請先依照 docs/README.md 安裝前後端依賴。", file=sys.stderr)
+        print("請先依照 docs/working_rules.md 安裝前後端依賴。", file=sys.stderr)
         return 1
 
     processes = []

@@ -1,4 +1,4 @@
-# 專案架構與操作說明
+# 專案架構、操作與工作規則
 
 目前完成網站骨架，錄音、上傳、音訊切割與模型推論尚未實作。
 
@@ -129,7 +129,9 @@ git push -u origin feature/audio-upload
 
 到 GitHub 建立 PR，目標選 `dev`。PR 標題沿用 commit 格式，內容簡單寫「改了什麼、如何驗證」。前端修改至少執行 `npm run build`；後端修改確認可啟動，並執行相關測試。檢查通過後合併，刪除工作分支。
 
-## 自動檢查（CI）
+### CI 與合併規則
+
+設定檔：[`ci.yml`](../.github/workflows/ci.yml)。
 
 PR 指向 `dev` 或 `main` 時，以及推送或合併進這兩個分支後，GitHub Actions 會執行：
 
@@ -137,6 +139,11 @@ PR 指向 `dev` 或 `main` 時，以及推送或合併進這兩個分支後，Gi
 - `Backend smoke check`：安裝依賴、檢查依賴與 Python 語法，啟動 FastAPI 並確認 API 文件可讀取。
 - `Audio regression tests`：驗證音訊切片、正常／噪音資料分流與人聲扣除運算；不下載模型。
 
-PR 的 Checks 頁籤可查看結果。若要強制檢查通過才能合併，需在 GitHub 的 `dev`、`main` 分支規則中，將這三項設為必要檢查。目前尚未設定部署平台，因此不包含自動部署（CD）。
+- 合併前，確認 PR 的 Checks 中三項檢查全部通過；失敗時先看日誌、修正並推送，CI 會重新執行。
+- 日常工作分支先合回 `dev`；確認展示版本可用後，再從 `dev` 提 PR 合回 `main`，同樣必須通過 CI。
+- 新增或修改功能時，同步維護相關測試；音訊測試使用合成資料或替代模型，避免 CI 下載模型權重。
+- 本機可先執行 `npm --prefix frontend run build`；音訊修改在安裝根目錄 `requirements.txt` 的 Python 環境執行 `python -m unittest discover -s tests -v`。
+
+目前這些是團隊工作規則，尚未設定 GitHub 強制限制。若要強制檢查通過才能合併，需在 `dev`、`main` 分支規則中，將上述三項設為必要檢查。尚未設定部署平台，因此不包含自動部署（CD）。
 
 事件設定參考：[GitHub Actions 文件](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)。
