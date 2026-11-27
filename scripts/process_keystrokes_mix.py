@@ -16,6 +16,10 @@ from speech_source_separation import remove_speech
 DEFAULT_SEQUENCE = "1234567890"
 
 
+def is_noise_recording(audio_path, use_speech_removal):
+    return not use_speech_removal or "noise" in os.path.basename(audio_path).lower()
+
+
 def get_next_index_for_key(target_dir, key_char):
     """
     掃描目標資料夾中已存在的 key_<char>_XXX_clean.wav，自動接續編號，避免覆蓋舊檔。
@@ -158,6 +162,8 @@ def process_mix_audio(
     overwrite_mode=False,
     use_subfolders=False,
     save_plots=True,
+    custom_clean_dir_name=None,
+    custom_raw_dir_name=None,
 ):
     """
     依照指定按鍵順序 (預設 1234567890 循環) 自動切分混合錄音檔。
@@ -174,9 +180,13 @@ def process_mix_audio(
             )
 
     base_name = os.path.splitext(os.path.basename(audio_path))[0]
+    is_noise_test = is_noise_recording(audio_path, use_speech_removal)
 
-    dataset_clean_mix_dir = os.path.join(output_base_dir, "dataset_clean_mix")
-    dataset_raw_mix_dir = os.path.join(output_base_dir, "dataset_raw_mix")
+    clean_dir_name = custom_clean_dir_name or ("dataset_noise_mix" if is_noise_test else "dataset_clean_mix")
+    raw_dir_name = custom_raw_dir_name or ("dataset_noise_raw_mix" if is_noise_test else "dataset_raw_mix")
+
+    dataset_clean_mix_dir = os.path.join(output_base_dir, clean_dir_name)
+    dataset_raw_mix_dir = os.path.join(output_base_dir, raw_dir_name)
     viz_dir = os.path.join(output_base_dir, "visualizations")
     meta_dir = os.path.join(output_base_dir, "metadata")
 
@@ -191,8 +201,8 @@ def process_mix_audio(
     total_duration = len(audio) / sr
     print(f"取樣率: {sr} Hz | 總時長: {total_duration:.2f} 秒 | 對應順序: {sequence}")
 
-    # Remove the estimated speech component at test time. VAD limits the
-    # subtraction to voiced regions; non-speech regions remain unchanged.
+    # ClearVoice searches the complete recording for speech, then the extracted
+    # speech stem is subtracted to preserve the keyboard/background residual.
     if use_speech_removal:
         audio, speech_info = remove_speech(
             audio,
@@ -202,8 +212,7 @@ def process_mix_audio(
         )
         if speech_info["speech_detected"]:
             print(
-                f"🗣️ 已估計並扣除人聲；VAD 覆蓋比例: "
-                f"{speech_info['speech_ratio']:.1%}"
+                "🗣️ 已使用 ClearVoice MossFormer2 搜尋並扣除人聲"
             )
         else:
             print("🗣️ 未偵測到人聲，保留原始音訊")
@@ -401,7 +410,7 @@ def main():
         type=int,
         choices=(0, 1, 2, 3),
         default=3,
-        help="WebRTC VAD aggressiveness，0 最寬鬆、3 最嚴格 (預設: 3)",
+        help="保留供舊指令相容；ClearVoice 會搜尋完整音訊，不再使用 VAD 門檻",
     )
     parser.add_argument(
         "--speech-strength",
@@ -422,8 +431,10 @@ def main():
         if os.path.isdir(input_path):
             wav_files = sorted(glob.glob(os.path.join(input_path, "*.wav")))
             print(f"找到資料夾內的 {len(wav_files)} 個混合 .wav 音檔...")
-            for idx, wf in enumerate(wav_files):
-                use_overwrite = args.overwrite and (idx == 0)
+            processed_groups = set()
+            for wf in wav_files:
+                group = is_noise_recording(wf, not args.no_speech_removal)
+                use_overwrite = args.overwrite and group not in processed_groups
                 rows = process_mix_audio(
                     wf,
                     project_dir,
@@ -439,6 +450,7 @@ def main():
                     speech_subtraction_strength=args.speech_strength,
                 )
                 all_rows.extend(rows)
+                processed_groups.add(group)
         else:
             rows = process_mix_audio(
                 input_path,
@@ -460,15 +472,21 @@ def main():
         sys.exit(1)
 
     if all_rows:
-        csv_path = os.path.join(project_dir, "metadata/dataset_manifest_mix.csv")
-        file_exists = os.path.exists(csv_path)
-        mode = 'w' if (args.overwrite or not file_exists) else 'a'
-        with open(csv_path, mode, newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=all_rows[0].keys())
-            if mode == 'w':
-                writer.writeheader()
-            writer.writerows(all_rows)
-        print(f"📝 Mix Manifest 清單已更新: {csv_path} (本次新增 {len(all_rows)} 筆)")
+        grouped_rows = {}
+        for row in all_rows:
+            is_noise = is_noise_recording(row["source_audio"], not args.no_speech_removal)
+            manifest_fname = "dataset_manifest_noise_mix.csv" if is_noise else "dataset_manifest_mix.csv"
+            grouped_rows.setdefault(manifest_fname, []).append(row)
+        for manifest_fname, rows in grouped_rows.items():
+            csv_path = os.path.join(project_dir, "metadata", manifest_fname)
+            file_exists = os.path.exists(csv_path)
+            mode = 'w' if (args.overwrite or not file_exists) else 'a'
+            with open(csv_path, mode, newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, fieldnames=rows[0].keys())
+                if mode == 'w':
+                    writer.writeheader()
+                writer.writerows(rows)
+            print(f"📝 Mix Manifest 清單已更新: {csv_path} (本次新增 {len(rows)} 筆)")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 # Byte-compiled / optimized / DLL files
 __pycache__/
 .model-cache/
+checkpoints/
 .venv-separation/
 *.py[codz]
 *$py.class
@@ -233,7 +234,15 @@ dataset_clean/
 dataset_raw/
 dataset_clean_mix/
 dataset_raw_mix/
+dataset_noise_mix/
+dataset_noise_raw_mix/
 visualizations/
 metadata/
 *.wav
+making_data/
 
+# Web demo build and development artifacts
+node_modules/
+*.tsbuildinfo
+.env.*
+!.env.example

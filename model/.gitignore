@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.venv-linux/
+
+# 資料與實驗結果（太大，不上傳）
+data/
+runs/
+*.wav
+*.npz
+*.pt
+*.png
+*.docx

@@ -1,0 +1,8 @@
+numpy
+scipy
+soundfile
+librosa
+scikit-learn
+matplotlib
+torch
+torchvision
