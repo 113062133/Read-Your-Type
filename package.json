@@ -1,0 +1,7 @@
+{
+  "name": "read-your-type",
+  "private": true,
+  "scripts": {
+    "dev": "python3 scripts/dev.py"
+  }
+}
