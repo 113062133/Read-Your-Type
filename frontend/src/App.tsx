@@ -122,7 +122,7 @@ export default function App() {
   return (
     <main className="dashboard">
       <header className="masthead">
-        <div className="brand">ECHO<span>//</span>KEY</div>
+        <div className="brand">Read <span>Your</span> Type</div>
         <h1>Acoustic keyboard recognition<small>Keystroke decoding from sound</small></h1>
         <div className="status"><i /> {playing ? 'Playing sample' : 'Sample mode'}</div>
       </header>
@@ -166,7 +166,7 @@ export default function App() {
         <section className="panel" id="keyboard">
           <h2><b>03 //</b> Keyboard detection</h2>
           <div className="keyboard">
-            {['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM', ' '].map(row => (
+            {['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM', ' '].map(row => (
               <div className="key-row" key={row}>
                 {[...row].map(key => <span className={key === active ? 'key active' : 'key'} key={key}>{key === ' ' ? 'Space' : key}</span>)}
               </div>
