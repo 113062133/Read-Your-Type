@@ -37,6 +37,19 @@ def get_next_index_for_key(target_dir, key_char):
     return max_idx + 1
 
 
+def highpass_audio(audio, sr, cutoff):
+    sos = signal.butter(4, cutoff, 'hp', fs=sr, output='sos')
+    return signal.sosfiltfilt(sos, audio)
+
+
+def rms_envelope(audio, window):
+    return np.sqrt(np.convolve(audio ** 2, np.ones(window) / window, mode='same'))
+
+
+def keystroke_rms(audio, sr):
+    return rms_envelope(highpass_audio(audio, sr, 600), max(1, int(sr * 0.0025)))
+
+
 def detect_keystrokes_adaptive(audio, sr, min_interval_ms=180, snr_threshold=3.5, seq_len=None, fixed_threshold=None):
     """
     高靈敏度按鍵偵測器 (解決小聲按鍵切不到的問題)：
@@ -44,11 +57,7 @@ def detect_keystrokes_adaptive(audio, sr, min_interval_ms=180, snr_threshold=3.5
     2. 採用 2.5ms 短視窗 RMS (平方均方根) 取代 5ms 線性平均，透過平方放大極短促的輕按尖峰。
     3. 採用動態信噪比 (Adaptive SNR = Envelope / NoiseFloor)，自動適應不同錄音音量。
     """
-    sos_det = signal.butter(4, 600, 'hp', fs=sr, output='sos')
-    det_sig = signal.sosfiltfilt(sos_det, audio)
-
-    win = max(1, int(sr * 0.0025))  # 2.5ms window
-    rms_env = np.sqrt(np.convolve(det_sig ** 2, np.ones(win) / win, mode='same'))
+    rms_env = keystroke_rms(audio, sr)
     raw_floor = float(np.median(rms_env)) + 1e-8
     # 設定最低基準底噪下限 0.00020：當錄音環境極度安靜 (如 0.00007) 時，避免把開頭/結尾微小的滑鼠或呼吸聲誤判為按鍵
     noise_floor = max(raw_floor, 0.00020)
@@ -218,8 +227,7 @@ def process_mix_audio(
             print("🗣️ 未偵測到人聲，保留原始音訊")
 
     # 2. 儲存用高通濾波器 (250Hz，保留完整按鍵共鳴供 ML 訓練)
-    sos = signal.butter(4, hp_cutoff, 'hp', fs=sr, output='sos')
-    filtered = signal.sosfiltfilt(sos, audio)
+    filtered = highpass_audio(audio, sr, hp_cutoff)
 
     # 3. 高靈敏度自適應按鍵峰值偵測 (600Hz 偵測濾波 + 2.5ms RMS + 動態 SNR)
     seq_len = len(sequence)
