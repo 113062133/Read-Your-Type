@@ -2,6 +2,7 @@
 __pycache__/
 .model-cache/
 checkpoints/
+*.pt
 .venv-separation/
 *.py[codz]
 *$py.class

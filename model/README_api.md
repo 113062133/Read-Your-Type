@@ -1,6 +1,6 @@
 # 鍵盤聲音辨識 API
 
-後端接收聲音 → 偵測按鍵聲 → CNN 判斷是哪個鍵 → 回傳結果。
+預錄音檔上傳後，後端先用 ClearVoice 扣除人聲，再偵測按鍵、切片並用 CNN 預測。
 
 ```
 瀏覽器麥克風 ──(WebSocket，PCM 串流)──▶ 後端：偵測按鍵 → 切 0.15 秒 → CNN ──(JSON)──▶ 網頁顯示
@@ -76,18 +76,20 @@ ws.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.type === "key") sh
 
 ## 2. 上傳整段錄音 `POST /api/predict/recording`
 
-`multipart/form-data`，欄位 `file` = wav 或 flac（可選參數 `?thresh_db=15`）。
+`multipart/form-data`，欄位 `file` = wav 或 flac（可選參數 `?thresh_db=10.9`）。
 
 ```bash
 curl -F "file=@typing.wav" http://localhost:8000/api/predict/recording
 ```
 
 ```json
-{"text": "3141592", "n_keys": 7, "duration_sec": 5.2, "elapsed_ms": 85,
+{"text": "3141592", "n_keys": 7, "duration_sec": 5.2, "elapsed_ms": 2935, "speech_detected": true,
  "keys": [{"t": 0.512, "key": "3", "prob": 0.91, "uncertain": false, "snr_db": 24.1, "top": [...]}, ...]}
 ```
 
-瀏覽器 `MediaRecorder` 錄出的是 webm/opus，後端讀不了，請改用 WebSocket 串流，或在前端轉成 wav 後再上傳。
+這個上傳端點固定執行去人聲。音訊會轉成 44.1 kHz 單聲道，扣除人聲後偵測敲擊，做 250 Hz 高通，再切成 150 ms（峰值前留 25 ms）送進分類模型。音檔可以從打字直接開始。
+
+`thresh_db` 預設約為 10.9 dB，等同敲擊偵測使用的 3.5 倍 RMS 底噪門檻。去人聲或分類模型無法使用時，API 回傳 HTTP 503。既有 WebSocket 串流使用原本的偵測流程，整段去人聲目前用在上傳端點。
 
 ## 3. 單一按鍵 `POST /api/predict/clip`
 

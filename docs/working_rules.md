@@ -1,6 +1,6 @@
 # 專案架構、操作與工作規則
 
-目前完成網站骨架，錄音、上傳、音訊切割與模型推論尚未實作。
+網站目前支援上傳預錄音檔、扣除人聲、切割按鍵聲和顯示模型預測。
 
 ## 專案架構
 
@@ -8,23 +8,21 @@
 frontend/                 React + Vite + TypeScript，負責畫面
   src/                    前端程式
   vite.config.ts          開發設定與 /api 代理
-backend/                  FastAPI 後端
-  app/
-    main.py               應用程式入口
-    api/                  預留 API 路由與輸入輸出格式
-    audio/                預留音訊前處理與切割
-    inference/            預留模型載入與推論
+model/                    FastAPI 後端與模型
+  api_server.py           上傳與推論 API
+  recording.py            預錄音檔前處理
+  realtime.py             模型載入、推論與既有串流偵測
 scripts/                  離線資料處理工具
 tests/                   既有測試
 docs/                    專案說明
 
 ```
 
-未來由前端透過 `/api/...` 呼叫後端，後端處理音訊並執行模型推論，再回傳結果。現階段不加入資料庫或登入。
+前端透過 `/api/predict/recording` 上傳音檔，後端完成前處理和推論後回傳結果。
 
 ## 本機操作
 
-環境：Node.js 22.12 以上、Python 3.11 以上。整合啟動指令適用於 macOS / Linux。
+整合啟動指令適用於 macOS / Linux。建議使用 Node.js 22.12 以上和 Python 3.11。ClearVoice 0.1.2 需要 NumPy 1.x。
 
 ### 一個指令啟動
 
@@ -32,11 +30,11 @@ docs/                    專案說明
 
 ```bash
 npm --prefix frontend ci
-python3 -m venv backend/.venv
-backend/.venv/bin/python -m pip install -r backend/requirements.txt
+python3.11 -m venv .venv-separation
+.venv-separation/bin/python -m pip install -r model/requirements_api.txt
 ```
 
-之後只需在專案根目錄執行：
+將自己訓練的 `best.pt` 放在 `model/best.pt`，再從專案根目錄啟動。若權重放在其他位置，可用 `KEY_MODEL="/完整路徑/best.pt" npm run dev`。
 
 ```bash
 npm run dev
@@ -63,24 +61,13 @@ npm run build
 
 ### 後端
 
-首次建立獨立環境並安裝依賴：
+安裝上述依賴後，可從專案根目錄單獨啟動模型 API。
 
 ```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+.venv-separation/bin/python model/api_server.py --host 127.0.0.1 --port 8000
 ```
 
-之後啟動：
-
-```bash
-cd backend
-source .venv/bin/activate
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-API 文件：<http://127.0.0.1:8000/docs>。目前沒有業務 API，根路徑 `/` 回傳 404 屬於預期行為。
+API 文件見 <http://127.0.0.1:8000/docs>。首次處理時，ClearVoice 會在服務的工作目錄下下載 MossFormer2 權重。若之前在 `making_data/checkpoints/` 下載過，`npm run dev` 會直接重用。
 
 Vite 開發伺服器會把 `/api` 請求轉送到後端，保留此前綴；未來後端路由應使用 `/api`。正式部署的路由設定之後再處理。
 

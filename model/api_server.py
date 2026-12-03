@@ -17,6 +17,7 @@ import argparse
 import asyncio
 import io
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -27,7 +28,8 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from realtime import CLIP, MODEL_SR, KeyClassifier, KeystrokeDetector, recognize_recording, to_model_sr, hp_envelope
+from realtime import CLIP, MODEL_SR, KeyClassifier, KeystrokeDetector, to_model_sr, hp_envelope
+from recording import DEFAULT_THRESHOLD_DB, recognize_uploaded_recording
 
 HERE = Path(__file__).resolve().parent
 app = FastAPI(title="Keystroke Acoustic Recognition API", version="1.0")
@@ -41,7 +43,16 @@ def read_audio(data: bytes):
         y, sr = sf.read(io.BytesIO(data), dtype="float32", always_2d=True)
     except Exception:
         raise HTTPException(400, "無法讀取音檔：請上傳 wav（PCM）或 flac 格式")
-    return y.mean(1), sr
+    y = y.mean(1)
+    if not len(y) or not np.isfinite(y).all():
+        raise HTTPException(400, "音檔是空的或包含無效的取樣值。")
+    return y, sr
+
+
+def require_classifier():
+    if CLF is None:
+        raise HTTPException(503, "尚未載入鍵盤分類模型。請設定 KEY_MODEL 指向訓練好的 best.pt。")
+    return CLF
 
 
 def with_flags(p):
@@ -56,13 +67,15 @@ def demo_page():
 
 @app.get("/api/health")
 def health():
-    return dict(status="ok", model=CLF.ckpt_path, labels=CLF.labels, device=CLF.device,
+    clf = require_classifier()
+    return dict(status="ok", model=clf.ckpt_path, labels=clf.labels, device=clf.device,
                 model_sample_rate=MODEL_SR, clip_seconds=CLIP / MODEL_SR, low_confidence_threshold=LOW_CONF)
 
 
 @app.post("/api/predict/clip")
 async def predict_clip(file: UploadFile = File(...)):
     """單一按鍵片段（建議 0.15 秒、按鍵聲在 0.02 秒處）。長度不同會自動找峰值裁成 0.15 秒"""
+    clf = require_classifier()
     y, sr = read_audio(await file.read())
     y = to_model_sr(y, sr)
     if len(y) != CLIP:
@@ -70,19 +83,25 @@ async def predict_clip(file: UploadFile = File(...)):
         p = int(np.argmax(env))
         s = min(max(0, p - int(0.02 * MODEL_SR)), max(0, len(y) - CLIP))
         y = np.pad(y[s:s + CLIP], (0, max(0, CLIP - len(y[s:s + CLIP]))))
-    res = await asyncio.to_thread(CLF.predict, y[None])
+    res = await asyncio.to_thread(clf.predict, y[None])
     return with_flags(res[0])
 
 
 @app.post("/api/predict/recording")
-async def predict_recording(file: UploadFile = File(...), thresh_db: float = Query(15.0)):
-    """一段錄音（任意長度）→ 每一下按鍵的時間、預測、top-3，以及組合起來的文字"""
+async def predict_recording(file: UploadFile = File(...), thresh_db: float = Query(DEFAULT_THRESHOLD_DB, ge=0, le=80)):
+    """上傳一段錄音，經 ClearVoice 扣除人聲後，回傳每一下按鍵的時間、預測、top-3 和組合文字。"""
+    clf = require_classifier()
     y, sr = read_audio(await file.read())
     t0 = time.perf_counter()
-    keys = await asyncio.to_thread(recognize_recording, y, sr, CLF, thresh_db)
+    try:
+        keys, speech_detected = await asyncio.to_thread(recognize_uploaded_recording, y, sr, clf, thresh_db)
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Recording inference failed")
+        raise HTTPException(503, "錄音處理失敗。請確認 ClearVoice、去人聲權重和分類模型已正確設定。") from exc
     keys = [with_flags(k) for k in keys]
     return dict(text="".join(k["key"] for k in keys), n_keys=len(keys), keys=keys,
-                duration_sec=round(len(y) / sr, 2), elapsed_ms=round((time.perf_counter() - t0) * 1000))
+                duration_sec=round(len(y) / sr, 2), elapsed_ms=round((time.perf_counter() - t0) * 1000),
+                speech_detected=speech_detected)
 
 
 @app.websocket("/ws/stream")
@@ -95,6 +114,9 @@ async def stream(ws: WebSocket, sr: int = 44100, fmt: str = "f32", thresh_db: fl
        "t":12.345, "snr_db":21.3, "latency_ms":215}
       {"type":"level", "rms":0.01}      每 0.5 秒一次，可以拿來畫音量條
     """
+    if CLF is None:
+        await ws.close(code=1013, reason="Keyboard model is not loaded")
+        return
     await ws.accept()
     det = KeystrokeDetector(sr, thresh_db=thresh_db)
     await ws.send_text(json.dumps(dict(type="ready", labels=CLF.labels, sr=sr)))
@@ -130,9 +152,12 @@ async def stream(ws: WebSocket, sr: int = 44100, fmt: str = "f32", thresh_db: fl
 
 
 def default_model():
+    path = HERE / "best.pt"
+    if path.is_file():
+        return path
     for name in ["small_dataset_clean_auto_1203_none", "small_dataset_clean_mix_none"]:
         p = HERE / "runs" / name / "best.pt"
-        if p.exists():
+        if p.is_file():
             return p
     return None
 
@@ -145,10 +170,13 @@ def main():
     ap.add_argument("--port", type=int, default=8000)
     a = ap.parse_args()
     path = Path(a.model) if a.model else default_model()
-    if not path or not path.exists():
-        raise SystemExit("找不到模型，請用 --model 指定 best.pt 的路徑")
-    CLF = KeyClassifier(path)
-    print(f"模型：{path}　labels：{''.join(CLF.labels)}　device：{CLF.device}")
+    if path is not None:
+        if not path.is_file():
+            raise SystemExit(f"找不到模型：{path}。請用 --model 指定 best.pt 的路徑。")
+        CLF = KeyClassifier(path)
+        print(f"模型：{path}　labels：{''.join(CLF.labels)}　device：{CLF.device}")
+    else:
+        print("尚未載入模型。請設定 KEY_MODEL 指向訓練好的 best.pt 後重啟。")
     print(f"Demo 頁：http://localhost:{a.port}　API 文件：http://localhost:{a.port}/docs")
     import uvicorn
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning")

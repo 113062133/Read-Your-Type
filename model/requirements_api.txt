@@ -1,3 +1,4 @@
+-r ../requirements-source-separation.txt
 fastapi
 uvicorn[standard]
 python-multipart

@@ -2,7 +2,7 @@
 
 透過鍵盤敲擊聲音辨識按鍵的機器學習專案。
 
-網站 Demo 採用 React + Vite + TypeScript 前端，以及 FastAPI 後端，目前僅建立骨架。
+網站可上傳預錄的 WAV 或 FLAC，經 ClearVoice 扣除人聲後切割按鍵聲，再用訓練好的模型回傳預測。
 
 首次依照操作說明安裝依賴後，在專案根目錄執行 `npm run dev`，即可同時啟動前後端。按 `Ctrl+C` 一起停止。
 

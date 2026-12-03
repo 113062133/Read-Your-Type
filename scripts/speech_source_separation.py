@@ -4,9 +4,12 @@ from functools import lru_cache
 from math import gcd
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 
 import numpy as np
 from scipy import signal
+
+_clearvoice_lock = Lock()
 
 def subtract_estimated_speech(mixture, estimated_speech, speech_mask, strength=1.0):
     """Subtract a speech estimate only where VAD reports speech."""
@@ -36,24 +39,32 @@ def _load_clearvoice():
             "Speech removal requires the source-separation environment. "
             "Install requirements-source-separation.txt in a virtual environment."
         ) from exc
-    return ClearVoice(
+    voice = ClearVoice(
         task="speech_enhancement",
         model_names=["MossFormer2_SE_48K"],
     )
+    checkpoint_dir = Path(voice.models[0].args.checkpoint_dir)
+    pointer = checkpoint_dir / "last_best_checkpoint"
+    name = pointer.read_text().partition("\n")[0].strip() if pointer.is_file() else ""
+    if not name or not (checkpoint_dir / name).is_file():
+        raise RuntimeError("找不到 MossFormer2 的模型權重，請確認模型下載完成。")
+    return voice
 
 
 def estimate_speech_clearvoice(audio, sr):
     """Extract speech with ClearVoice MossFormer2_SE_48K."""
     import soundfile as sf
 
-    model = _load_clearvoice()
     with TemporaryDirectory(prefix="clearvoice-") as temp_dir:
         temp_dir = Path(temp_dir)
         input_path = temp_dir / "mixture.wav"
         output_path = temp_dir / "voice.wav"
         sf.write(input_path, np.asarray(audio, dtype=np.float32), sr)
-        result = model(input_path=str(input_path), online_write=False)
-        model.write(result, output_path=str(output_path))
+        # ClearVoice stores the current input and results on the model instance.
+        with _clearvoice_lock:
+            model = _load_clearvoice()
+            result = model(input_path=str(input_path), online_write=False)
+            model.write(result, output_path=str(output_path))
         estimated, estimated_sr = sf.read(output_path, always_2d=False)
 
     if estimated.ndim > 1:
