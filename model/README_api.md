@@ -1,0 +1,111 @@
+# 鍵盤聲音辨識 API
+
+後端接收聲音 → 偵測按鍵聲 → CNN 判斷是哪個鍵 → 回傳結果。
+
+```
+瀏覽器麥克風 ──(WebSocket，PCM 串流)──▶ 後端：偵測按鍵 → 切 0.15 秒 → CNN ──(JSON)──▶ 網頁顯示
+```
+
+## 啟動
+
+```bash
+python -m pip install -r requirements_api.txt
+python api_server.py --model runs/<實驗名稱>/best.pt --port 8000
+```
+
+- Demo 頁：<http://localhost:8000>，不需要前端就能直接用麥克風測試。
+- 自動產生的 API 文件（可以直接在網頁上試）：<http://localhost:8000/docs>
+- 已開啟 CORS，前端放在其他網址或 port 也可以直接呼叫。
+
+## 介面一覽
+
+| 方法 | 路徑 | 用途 |
+|---|---|---|
+| GET | `/api/health` | 服務狀態、模型資訊、可辨識的鍵 |
+| POST | `/api/predict/clip` | 上傳**一下按鍵**的 wav → 預測 |
+| POST | `/api/predict/recording` | 上傳**一段錄音**的 wav → 每一下按鍵的預測與組合文字 |
+| WS | `/ws/stream` | **即時串流**（demo 主要用這個） |
+
+## 1. 即時串流 `WS /ws/stream`（建議 demo 使用）
+
+**連線**：`ws://<後端>:8000/ws/stream?sr=44100&fmt=f32`
+
+| 參數 | 說明 |
+|---|---|
+| `sr` | 送出音訊的取樣率（瀏覽器通常是 44100 或 48000，後端會自動轉換） |
+| `fmt` | `f32`（Float32Array，預設）或 `i16`（Int16Array） |
+| `thresh_db` | 按鍵偵測門檻，預設 15；漏抓就調低，誤抓就調高 |
+
+**前端 → 後端**：binary 訊息，內容是單聲道 PCM。建議每次送 2048 個樣本（約 46 ms）。
+
+**後端 → 前端**：JSON 文字訊息
+
+```json
+{"type": "ready", "labels": ["0","1","2","3","4","5","6","7","8","9"], "sr": 48000}
+
+{"type": "key", "key": "3", "prob": 0.82, "uncertain": false,
+ "top": [{"key": "3", "prob": 0.82}, {"key": "2", "prob": 0.11}, {"key": "4", "prob": 0.04}],
+ "t": 12.345, "snr_db": 21.3, "latency_ms": 215}
+
+{"type": "level", "rms": 0.0123}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `key` / `prob` | 預測的鍵與機率 |
+| `uncertain` | 機率 < 0.4 時為 true，建議顯示成灰色 |
+| `top` | 前 3 名（可以拿來做密碼或單字還原） |
+| `t` | 按鍵發生時間（從連線開始算，秒） |
+| `snr_db` | 按鍵聲比背景大多少，太低（< 15）代表聲音不清楚 |
+| `latency_ms` | 按下到收到結果的延遲，約 200～300 ms |
+| `level` | 每 0.5 秒一次的音量，可以畫音量條 |
+
+**前端擷取麥克風的重點**（完整範例見 `static/demo.html`）：
+
+```js
+const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+  channelCount: 1,
+  echoCancellation: false,   // 一定要關，否則瀏覽器會把按鍵聲當噪音消掉
+  noiseSuppression: false,
+  autoGainControl: false } });
+const ctx = new AudioContext({ sampleRate: 44100 });
+// 用 AudioWorklet 取得 Float32 PCM，每 2048 個樣本 ws.send(buffer)
+const ws = new WebSocket(`ws://localhost:8000/ws/stream?sr=${ctx.sampleRate}&fmt=f32`);
+ws.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.type === "key") show(m.key); };
+```
+
+## 2. 上傳整段錄音 `POST /api/predict/recording`
+
+`multipart/form-data`，欄位 `file` = wav 或 flac（可選參數 `?thresh_db=15`）。
+
+```bash
+curl -F "file=@typing.wav" http://localhost:8000/api/predict/recording
+```
+
+```json
+{"text": "3141592", "n_keys": 7, "duration_sec": 5.2, "elapsed_ms": 85,
+ "keys": [{"t": 0.512, "key": "3", "prob": 0.91, "uncertain": false, "snr_db": 24.1, "top": [...]}, ...]}
+```
+
+瀏覽器 `MediaRecorder` 錄出的是 webm/opus，後端讀不了，請改用 WebSocket 串流，或在前端轉成 wav 後再上傳。
+
+## 3. 單一按鍵 `POST /api/predict/clip`
+
+`multipart/form-data`，欄位 `file` = 一下按鍵的 wav。0.15 秒、按鍵聲在 0.02 秒處最好；長度不同時，後端會自動找出峰值並裁切。
+
+```json
+{"key": "7", "prob": 0.66, "uncertain": false, "top": [...]}
+```
+
+## 4. `GET /api/health`
+
+```json
+{"status": "ok", "model": "runs/.../best.pt", "labels": ["0","1",...], "device": "cuda",
+ "model_sample_rate": 44100, "clip_seconds": 0.15, "low_confidence_threshold": 0.4}
+```
+
+## 限制
+
+- 目前的模型只認得 **0～9**，用其他鍵打字時會被歸到最像的數字。
+- 模型是用**特定一台筆電、特定麥克風**錄的資料訓練的。換一台電腦或麥克風，準確率可能會明顯下降。
+- 打字太快（兩鍵間隔 < 0.18 秒）時，後一下可能會被當成前一下的放開聲而漏掉。
