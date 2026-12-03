@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>鍵盤聲音辨識 Demo</title>
+<style>
+  body { font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; margin: 0; background: #f6f7f9; color: #222; }
+  .wrap { max-width: 900px; margin: 30px auto; padding: 0 20px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #666; font-size: 14px; margin-bottom: 18px; }
+  .card { background: #fff; border-radius: 10px; padding: 18px 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 16px; }
+  button { font-size: 16px; padding: 8px 18px; border-radius: 6px; border: 0; background: #2E5597; color: #fff; cursor: pointer; }
+  button.stop { background: #C62828; }
+  .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  #status { font-size: 14px; color: #555; }
+  .level { width: 220px; height: 10px; background: #eee; border-radius: 5px; overflow: hidden; }
+  .level > div { height: 100%; width: 0; background: #4CAF50; transition: width .1s; }
+  .label { font-size: 13px; color: #666; margin-bottom: 6px; }
+  .stream { font-family: Consolas, monospace; font-size: 34px; min-height: 48px; word-break: break-all; letter-spacing: 2px; }
+  .stream span { padding: 0 1px; border-radius: 3px; }
+  .unc { color: #aaa; }
+  .ok { background: #E8F5E9; }
+  .bad { background: #FFEBEE; color: #C62828; }
+  #actual { color: #444; }
+  table { border-collapse: collapse; font-size: 14px; width: 100%; }
+  td, th { padding: 4px 8px; border-bottom: 1px solid #eee; text-align: left; }
+  #acc { font-size: 15px; font-weight: 600; }
+  .hint { font-size: 13px; color: #888; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>鍵盤聲音辨識 Demo</h1>
+  <div class="sub">按「開始」後，對著麥克風打字（0–9）。模型只聽聲音，下面會即時顯示它聽到的按鍵。</div>
+
+  <div class="card row">
+    <button id="btn">開始</button>
+    <div class="level"><div id="lv"></div></div>
+    <span id="status">未連線</span>
+  </div>
+
+  <div class="card">
+    <div class="label">模型聽到的（灰色 = 不確定；綠色 / 紅色 = 和實際按鍵比對正確 / 錯誤）</div>
+    <div class="stream" id="pred"></div>
+  </div>
+
+  <div class="card">
+    <div class="label">實際按下的鍵（只在這個網頁有焦點時才記錄，用來即時計算準確率）</div>
+    <div class="stream" id="actual"></div>
+    <div class="row" style="margin-top:8px">
+      <span id="acc">準確率：—</span>
+      <button id="clear" style="background:#888;font-size:13px;padding:4px 12px">清除</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">最近的預測（top-3）</div>
+    <table><thead><tr><th>時間 (s)</th><th>預測</th><th>top-3</th><th>SNR</th><th>延遲</th></tr></thead>
+      <tbody id="log"></tbody></table>
+  </div>
+  <div class="hint">麥克風會關閉瀏覽器的降噪、回音消除與自動增益，以保留按鍵聲。後端：<span id="api"></span></div>
+</div>
+
+<script>
+const API = location.origin;                    // 同一台後端；前端另外部署時改成後端網址
+const WS = API.replace(/^http/, "ws") + "/ws/stream";
+document.getElementById("api").textContent = API;
+
+let ctx, stream, node, ws, running = false;
+const predEl = document.getElementById("pred"), actEl = document.getElementById("actual");
+const actual = [];   // {key, time(ms), matched}
+let nOk = 0, nCmp = 0;
+
+// AudioWorklet：把麥克風音訊每 2048 個樣本打包送出（Float32）
+const workletCode = `
+class Tap extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Float32Array(2048); this.n = 0; }
+  process(inputs) {
+    const ch = inputs[0][0];
+    if (ch) for (let i = 0; i < ch.length; i++) {
+      this.buf[this.n++] = ch[i];
+      if (this.n === this.buf.length) { this.port.postMessage(this.buf.slice(0)); this.n = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor("tap", Tap);`;
+
+async function start() {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  try { ctx = new AudioContext({ sampleRate: 44100 }); } catch (e) { ctx = new AudioContext(); }
+  const url = URL.createObjectURL(new Blob([workletCode], { type: "application/javascript" }));
+  await ctx.audioWorklet.addModule(url);
+  const src = ctx.createMediaStreamSource(stream);
+  node = new AudioWorkletNode(ctx, "tap");
+  src.connect(node);
+
+  ws = new WebSocket(`${WS}?sr=${ctx.sampleRate}&fmt=f32`);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => setStatus(`已連線（取樣率 ${ctx.sampleRate} Hz）`);
+  ws.onclose = () => setStatus("連線中斷");
+  ws.onerror = () => setStatus("連線失敗：後端有開嗎？");
+  ws.onmessage = (ev) => onMsg(JSON.parse(ev.data));
+  node.port.onmessage = (e) => { if (ws.readyState === 1) ws.send(e.data.buffer); };
+  running = true;
+  btn.textContent = "停止"; btn.className = "stop";
+}
+
+function stop() {
+  running = false;
+  if (node) node.disconnect();
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (ctx) ctx.close();
+  if (ws) ws.close();
+  btn.textContent = "開始"; btn.className = "";
+  setStatus("已停止");
+}
+
+function setStatus(s) { document.getElementById("status").textContent = s; }
+
+function onMsg(m) {
+  if (m.type === "level") {
+    document.getElementById("lv").style.width = Math.min(100, m.rms * 2000) + "%";
+  } else if (m.type === "key") {
+    const span = document.createElement("span");
+    span.textContent = m.key;
+    span.title = m.top.map(t => `${t.key} ${(t.prob * 100).toFixed(0)}%`).join("  ");
+    if (m.uncertain) span.classList.add("unc");
+    // 和實際按鍵比對：找「結果抵達前 0.15~1.0 秒內」還沒配對的最早一個實際按鍵
+    const now = performance.now();
+    const cand = actual.find(a => !a.matched && now - a.time < 1000 && now - a.time > 100);
+    if (cand) {
+      cand.matched = true; nCmp++;
+      if (cand.key === m.key) { nOk++; span.classList.add("ok"); } else span.classList.add("bad");
+      document.getElementById("acc").textContent = `準確率：${nOk}/${nCmp} = ${(100 * nOk / nCmp).toFixed(0)}%`;
+    }
+    predEl.appendChild(span);
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${m.t.toFixed(2)}</td><td><b>${m.key}</b> ${(m.prob * 100).toFixed(0)}%</td>
+      <td>${m.top.map(t => `${t.key} ${(t.prob * 100).toFixed(0)}%`).join("、")}</td>
+      <td>${m.snr_db} dB</td><td>${m.latency_ms} ms</td>`;
+    const log = document.getElementById("log");
+    log.prepend(tr);
+    while (log.children.length > 10) log.lastChild.remove();
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!running || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k.length === 1 && /[0-9a-z]/.test(k)) {
+    actual.push({ key: k, time: performance.now(), matched: false });
+    const s = document.createElement("span"); s.textContent = k; actEl.appendChild(s);
+  }
+});
+
+const btn = document.getElementById("btn");
+btn.onclick = () => (running ? stop() : start().catch(err => setStatus("麥克風無法開啟：" + err.message)));
+document.getElementById("clear").onclick = () => {
+  predEl.innerHTML = ""; actEl.innerHTML = ""; actual.length = 0; nOk = nCmp = 0;
+  document.getElementById("acc").textContent = "準確率：—";
+};
+</script>
+</body>
+</html>
