@@ -16,7 +16,6 @@
 import argparse
 import asyncio
 import io
-import json
 import logging
 import os
 import time
@@ -29,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from realtime import CLIP, MODEL_SR, KeyClassifier, KeystrokeDetector, to_model_sr, hp_envelope
-from recording import DEFAULT_THRESHOLD_DB, recognize_uploaded_recording
+from recording import DEFAULT_THRESHOLD_DB, recognize_uploaded_recording, resolve_key_prediction
 
 HERE = Path(__file__).resolve().parent
 app = FastAPI(title="Keystroke Acoustic Recognition API", version="1.0")
@@ -56,7 +55,7 @@ def require_classifier():
 
 
 def with_flags(p):
-    p["uncertain"] = p["prob"] < LOW_CONF
+    p["uncertain"] = p.get("uncertain", False) or p["prob"] < LOW_CONF
     return p
 
 
@@ -105,22 +104,42 @@ async def predict_recording(file: UploadFile = File(...), thresh_db: float = Que
 
 
 @app.websocket("/ws/stream")
-async def stream(ws: WebSocket, sr: int = 44100, fmt: str = "f32", thresh_db: float = 15.0):
-    """即時串流
-    前端 → 後端：binary 訊息，內容是單聲道 PCM（fmt=f32：Float32Array；fmt=i16：Int16Array），取樣率 = sr
-    後端 → 前端：JSON 文字訊息
-      {"type":"ready", "labels":[...], "sr":44100}
-      {"type":"key", "key":"3", "prob":0.82, "uncertain":false, "top":[{"key":"3","prob":0.82},...],
-       "t":12.345, "snr_db":21.3, "latency_ms":215}
-      {"type":"level", "rms":0.01}      每 0.5 秒一次，可以拿來畫音量條
-    """
-    if CLF is None:
+async def stream(ws: WebSocket, sr: int = 44100, fmt: str = "f32", thresh_db: float = DEFAULT_THRESHOLD_DB):
+    """接受單聲道 PCM，逐段回傳模型判斷。收到 finish 後送完待處理的結果。"""
+    clf = CLF
+    if clf is None:
         await ws.close(code=1013, reason="Keyboard model is not loaded")
         return
+    if not 8000 <= sr <= 192000 or fmt not in {"f32", "i16"} or not 0 <= thresh_db <= 80:
+        await ws.close(code=1008, reason="Unsupported stream parameters")
+        return
+
     await ws.accept()
     det = KeystrokeDetector(sr, thresh_db=thresh_db)
-    await ws.send_text(json.dumps(dict(type="ready", labels=CLF.labels, sr=sr)))
-    last_level, acc = time.perf_counter(), []
+    await ws.send_json(dict(type="ready", labels=clf.labels, sr=sr))
+    last_level, level = time.perf_counter(), 0.0
+    dtype = np.dtype("<i2" if fmt == "i16" else "<f4")
+
+    async def send_decisions(keys, received):
+        if not keys:
+            return
+        preds = await asyncio.to_thread(clf.predict, np.stack([k.clip for k in keys]))
+        for key, raw in zip(keys, preds):
+            key_result = resolve_key_prediction(raw)
+            timing = dict(t=round(key.t, 3), snr_db=round(key.snr_db, 1))
+            decision = with_flags(dict(
+                **timing, **raw, status="accepted" if key_result else "non_key",
+                output_key=key_result["key"] if key_result else None,
+            ))
+            if key_result is None:
+                await ws.send_json(dict(type="decision", **decision))
+            else:
+                # Keep the key message compatible with the standalone demo.
+                latency = (det.n_total / sr - key.t + time.perf_counter() - received) * 1000
+                await ws.send_json(with_flags(dict(
+                    type="key", **timing, **key_result, latency_ms=round(latency), decision=decision,
+                )))
+
     try:
         while True:
             msg = await ws.receive()
@@ -128,25 +147,33 @@ async def stream(ws: WebSocket, sr: int = 44100, fmt: str = "f32", thresh_db: fl
                 break
             data = msg.get("bytes")
             if data is None:
-                txt = msg.get("text") or ""
-                if txt.strip() == "ping":
-                    await ws.send_text(json.dumps(dict(type="pong")))
+                command = (msg.get("text") or "").strip()
+                if command == "finish":
+                    await send_decisions(det.finish(), time.perf_counter())
+                    await ws.send_json(dict(type="done"))
+                    await ws.close()
+                    break
+                if command == "ping":
+                    await ws.send_json(dict(type="pong"))
                 continue
-            x = (np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0 if fmt == "i16"
-                 else np.frombuffer(data, dtype=np.float32))
-            recv = time.perf_counter()
-            kss = det.feed(x)
-            acc.append(float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0)
-            if kss:
-                preds = await asyncio.to_thread(CLF.predict, np.stack([k.clip for k in kss]))
-                for k, p in zip(kss, preds):
-                    out = with_flags(dict(type="key", t=round(k.t, 3), snr_db=round(k.snr_db, 1), **p))
-                    # 延遲 = 按鍵發生後到推送結果的時間（大約 = 等聲音收齊的 0.2 s + 計算時間）
-                    out["latency_ms"] = round((det.n_total / sr - k.t) * 1000 + (time.perf_counter() - recv) * 1000)
-                    await ws.send_text(json.dumps(out))
+            if not data:
+                continue
+            if len(data) % dtype.itemsize or len(data) > sr * dtype.itemsize:
+                await ws.close(code=1003, reason="Invalid PCM packet size")
+                break
+            x = np.frombuffer(data, dtype=dtype)
+            if fmt == "i16":
+                x = x.astype(np.float32) / 32768.0
+            if not np.isfinite(x).all():
+                await ws.close(code=1003, reason="Invalid PCM samples")
+                break
+            x = np.clip(x, -1.0, 1.0)
+            received = time.perf_counter()
+            level = max(level, float(np.sqrt(np.mean(x ** 2))))
+            await send_decisions(det.feed(x), received)
             if time.perf_counter() - last_level > 0.5:
-                await ws.send_text(json.dumps(dict(type="level", rms=round(max(acc) if acc else 0.0, 5))))
-                last_level, acc = time.perf_counter(), []
+                await ws.send_json(dict(type="level", rms=round(level, 5)))
+                last_level, level = time.perf_counter(), 0.0
     except WebSocketDisconnect:
         pass
 
