@@ -1,0 +1,72 @@
+body:has(.boot-sequence) { overflow: hidden; }
+.boot-sequence {
+  --boot-green: #00ff41;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  padding: 1rem 1rem 3.5rem;
+  overflow: hidden;
+  background: #000;
+  color: #c8ffd4;
+  font: clamp(.8rem, 2vw, 1rem)/1.4 ui-monospace, monospace;
+}
+.boot-rain, .boot-mask { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.boot-rain { z-index: -2; }
+.boot-mask {
+  z-index: -1;
+  background: repeating-linear-gradient(0deg, #0003 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(117deg, #00ff4106 0 1px, transparent 1px 7px),
+    radial-gradient(ellipse at center, #000e 3%, #000a 32%, transparent 57%),
+    radial-gradient(ellipse at center, transparent 43%, #000c 100%);
+}
+.boot-core { width: min(39rem, 100%); text-align: center; }
+.boot-signal { min-height: 3em; white-space: pre-line; letter-spacing: .09em; text-shadow: 0 0 .8rem var(--boot-green); }
+.boot-caret { display: inline-block; width: .6em; height: 1em; margin-left: .18em; vertical-align: -.1em; background: var(--boot-green); animation: boot-caret .8s steps(1, end) infinite; }
+.boot-logo { color: var(--boot-green); font: 900 clamp(2.8rem, 11vw, 7rem)/.95 ui-monospace, monospace; letter-spacing: -.09em; text-shadow: 2px 0 #a0ffb0, -2px 1px #003b12, 0 0 1.4rem #00ff4175; animation: boot-logo-shift 1.4s steps(1, end) both; }
+.boot-logo span { color: #a0ffb0; }
+.boot-subtitle { margin: .65rem 0 1rem; font-size: clamp(.7rem, 2vw, 1rem); letter-spacing: .24em; text-transform: uppercase; }
+.boot-log { list-style: none; padding: .4rem 0; margin: auto; width: min(100%, 30rem); min-height: 9.2em; text-align: left; }
+.boot-log b { color: var(--boot-green); }
+.boot-progress { width: min(100%, 30rem); margin: .5rem auto 0; display: grid; grid-template-columns: 1fr 4ch; align-items: center; gap: .6rem; text-align: right; }
+.boot-progress > div { height: .75rem; padding: 2px; background: #003b12; clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
+.boot-progress i { display: block; height: 100%; background: repeating-linear-gradient(90deg, #00ff41 0 9px, #003b12 9px 12px); }
+.boot-iris { --echo: #00ff41; position: relative; width: min(29rem, 100%); margin: auto; animation: boot-iris-open .7s ease-out both; }
+.boot-iris .echo-eye { width: 100%; max-height: 36dvh; }
+.boot-iris .echo-shell { fill: #003b1260; }
+.boot-iris > i { position: absolute; left: 5%; right: 5%; height: 1px; background: #a0ffb0; box-shadow: 0 0 1rem #00ff41; animation: boot-eye-scan .85s ease-in-out both; }
+.boot-phase-3 p { min-height: 1.4em; letter-spacing: .06em; }
+.boot-returning { color: #ff708c; }
+.boot-wait { margin-top: .65rem; color: #a0ffb0; }
+.boot-phase-4 { pointer-events: none; animation: boot-wipe .7s ease-in both; }
+.boot-grant { color: #00f0ff; font-weight: 800; font-size: clamp(1.35rem, 6vw, 3.5rem); letter-spacing: .11em; text-shadow: 2px 0 #ff0080, 0 0 1rem #00f0ff; animation: boot-logo-shift .6s steps(1, end) both; }
+.boot-skip { position: absolute; right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom)); pointer-events: auto; padding: .45rem .65rem; border: 1px solid #003b12; background: #000c; color: #c8ffd4; text-transform: uppercase; }
+.boot-skip:focus-visible { outline: 1px solid #00ff41; outline-offset: 3px; }
+.boot-skip kbd { color: #8bdd9c; margin-left: .45em; }
+.boot-settings { border: 1px solid #684070; padding: .65rem; background: #100b1c; }
+.boot-settings summary { cursor: pointer; }
+.boot-settings label { display: flex; gap: .35rem; align-items: center; margin-top: .5rem; }
+body:has(.boot-phase-4) .dashboard :is(.masthead, .panel, .rail) { animation: boot-panel-on .45s ease-out both; }
+body:has(.boot-phase-4) .dashboard .signals .panel:nth-child(2) { animation-delay: .07s; }
+body:has(.boot-phase-4) .dashboard .signals .panel:nth-child(3) { animation-delay: .14s; }
+body:has(.boot-phase-4) .dashboard .results .panel:nth-child(2) { animation-delay: .17s; }
+body:has(.boot-phase-4) .dashboard .results .panel:nth-child(3) { animation-delay: .21s; }
+@keyframes boot-caret { 50% { opacity: .45; } }
+@keyframes boot-logo-shift { 0%, 23%, 60%, 100% { transform: none; } 14% { transform: translateX(-4px) skewX(-3deg); } 55% { transform: translateX(3px); } }
+@keyframes boot-iris-open { from { scale: 1 .15; opacity: .5; } to { scale: 1; opacity: 1; } }
+@keyframes boot-eye-scan { from { top: 12%; opacity: .15; } 45% { opacity: .8; } to { top: 88%; opacity: .15; } }
+@keyframes boot-wipe { 0%, 22% { clip-path: inset(0); opacity: 1; } 75% { clip-path: inset(0 0 39% 0); opacity: .72; } 100% { clip-path: inset(0 0 100% 0); opacity: 0; } }
+@keyframes boot-panel-on { from { opacity: .3; filter: brightness(.55); } to { opacity: 1; filter: none; } }
+@media (max-height: 420px) {
+  .boot-sequence { font-size: .78rem; }
+  .boot-logo { font-size: 2.4rem; }
+  .boot-subtitle { margin: .25rem 0; }
+  .boot-log { min-height: 8em; padding: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-sequence *, body:has(.boot-phase-4) .dashboard :is(.masthead, .panel, .rail) { animation: none; }
+  .boot-sequence.boot-phase-4 { animation: boot-fade .7s ease-out both; }
+}
+@keyframes boot-fade { from { opacity: 1; } to { opacity: 0; } }

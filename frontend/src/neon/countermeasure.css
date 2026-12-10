@@ -1,0 +1,71 @@
+.echo-overlay {
+  --echo: #ff1744;
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  color: #f5dce3;
+  font: 1rem/1.4 ui-monospace, monospace;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, #05030632 0 2px, transparent 2px 5px),
+    radial-gradient(ellipse, #65001c25, #05030696);
+}
+.echo-phase-1 { --echo: #3affff; }
+.echo-phase-5 { --echo: #3affff; animation: echo-recover 1s ease-out both; }
+.echo-terminal {
+  width: min(100%, 56rem);
+  max-height: 92dvh;
+  overflow: hidden;
+  padding: clamp(.85rem, 3vw, 2rem);
+  border: 1px solid var(--echo);
+  background: linear-gradient(140deg, #16080df7, #050306f0);
+  box-shadow: 0 0 44px color-mix(in srgb, var(--echo) 28%, transparent);
+  clip-path: polygon(20px 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%, 0 20px);
+}
+.echo-terminal header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; color: var(--echo); border-bottom: 1px solid currentColor; padding-bottom: .6rem; }
+.echo-terminal header span { color: #f5dce3; font-size: .85rem; }
+.echo-terminal h2 { color: var(--echo); text-transform: uppercase; font-size: clamp(1.35rem, 5vw, 3.75rem); margin: .6rem 0; }
+.echo-terminal p { overflow-wrap: anywhere; }
+.echo-terminal progress { width: 100%; accent-color: var(--echo); }
+.echo-terminal ul { list-style: none; padding: 0; }
+.echo-terminal li::before { content: '> '; color: var(--echo); }
+.echo-phase-2 h2 { text-shadow: -3px 0 #22cee0, 3px 0 #ff003c; }
+.echo-phase-2 .echo-terminal { animation: echo-tear 1.4s steps(1, end) both; }
+.echo-redshift { --cyan: #ff1744; --pink: #ff003c; }
+.echo-redshift > :is(.masthead, .rail, .signals, .results) { filter: grayscale(.75) sepia(.65) hue-rotate(305deg) saturate(2); }
+.echo-eye { display: block; width: min(100%, 34rem); max-height: 37dvh; margin: .4rem auto; color: var(--echo); overflow: visible; filter: drop-shadow(0 0 9px currentColor); }
+.echo-eye path, .echo-ring { fill: none; stroke: currentColor; stroke-width: 2; }
+.echo-eye .echo-shell { fill: #65001c48; }
+.echo-eye .echo-reticle { opacity: .55; }
+.echo-ring.outer, .echo-ring.inner { transform-origin: 180px 86px; }
+.echo-ring.outer { stroke-dasharray: 13 7 3 8; animation: echo-rotate 12s linear infinite; }
+.echo-ring.inner { stroke-dasharray: 4 5; animation: echo-rotate 8s linear infinite reverse; }
+.echo-blink { transform-origin: 180px 86px; animation: echo-blink 3.6s linear infinite; }
+.echo-pupil { transition: transform .2s ease-out; }
+.echo-pupil circle { fill: #050306; stroke: currentColor; }
+.echo-pupil ellipse { fill: currentColor; }
+.echo-dialogue { text-transform: uppercase; text-align: center; font-size: clamp(.86rem, 2.4vw, 1.45rem); }
+.echo-dialogue p { min-height: 1.45em; }
+.echo-dialogue p:first-child { color: var(--echo); }
+.echo-injection { display: flex; justify-content: center; gap: .3rem; margin-top: .5rem; }
+.echo-injection span { border: 1px solid #65001c; padding: .15rem .35rem; color: #f5dce3; }
+.echo-injection .lit, .key.echo-lit { color: white; border-color: #ff1744; background: #a50a37; box-shadow: inset 0 0 12px #ff1744; }
+.echo-watch { --echo: #ff1744; position: fixed; right: .75rem; bottom: .75rem; z-index: 13; width: 3.5rem; height: 2.55rem; padding: .3rem; border: 1px solid var(--echo); background: #050306; cursor: pointer; }
+.echo-watch.echo-cyan { --echo: #3affff; }
+.echo-watch .echo-eye { margin: 0; }
+.echo-announcement:empty { display: none; }
+.echo-announcement { position: fixed; z-index: 13; right: 4.6rem; bottom: .75rem; width: min(22rem, calc(100vw - 5.4rem)); background: #16080d; border-left: 2px solid #ff1744; color: #f5dce3; padding: .55rem .7rem; white-space: pre-line; pointer-events: none; font: .85rem/1.4 ui-monospace, monospace; }
+.echo-memory { margin-bottom: 3rem; border: 1px solid #684070; padding: .65rem; background: #100b1c; color: #e4e9ff; }
+.echo-memory summary { cursor: pointer; }
+.echo-memory p { margin: .45rem 0; }
+.echo-memory button { border: 1px solid #684070; padding: .35rem .55rem; color: inherit; background: #170c23; cursor: pointer; }
+@keyframes echo-rotate { to { transform: rotate(360deg); } }
+@keyframes echo-blink { 0%, 41%, 49%, 100% { transform: none; } 45% { transform: scaleY(.09); } }
+@keyframes echo-tear { 0%, 23%, 86%, 100% { transform: none; } 13% { transform: translateX(-9px) skewX(-1deg); } 57% { transform: translateX(7px) skewX(.6deg); } }
+@keyframes echo-recover { from { background-color: #0503066b; } to { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .echo-overlay, .echo-terminal, .echo-eye *, .echo-pupil { animation: none !important; transition: none; }
+}
