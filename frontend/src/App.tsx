@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { LiveRecognition } from './LiveRecognition'
 
 type Guess = { key: string; prob: number }
 type KeyResult = Guess & { t: number; uncertain: boolean; top: Guess[] }
@@ -35,6 +36,8 @@ export default function App() {
   return (
     <main>
       <h1>Read Your Type</h1>
+      <p><a href="./neon.html">開啟霓虹版 Demo</a></p>
+      <LiveRecognition />
       <p>上傳一段 WAV 或 FLAC 鍵盤錄音。程式會先扣除人聲，再辨識按鍵。</p>
       <form onSubmit={submit}>
         <label htmlFor="recording">預錄音檔</label>
