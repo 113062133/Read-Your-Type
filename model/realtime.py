@@ -1,8 +1,7 @@
 """即時按鍵辨識的核心：串流按鍵偵測（KeystrokeDetector）+ 模型（KeyClassifier）
 
 api_server.py 和本機測試都用這個檔案。流程：
-  連續音訊 → 偵測按鍵聲（1 kHz 以上的能量突然變大）→ 切出 0.15 秒（峰值對齊在 0.02 秒，
-  和訓練資料一致）→ CNN 預測 → 回傳按鍵、機率、top-3
+  連續音訊 → 偵測高頻瞬態 → 切出峰值位於 25 ms 的 150 ms 片段 → CNN 預測
 
 可接受任何取樣率：偵測在原始取樣率上做，切出的片段再轉成 44.1 kHz 給模型。
 """
@@ -17,15 +16,18 @@ import config
 
 MODEL_SR = config.SR                 # 44100
 CLIP = config.SEG_LEN                # 6615 = 0.15 s
-PRE = config.PRE                     # 峰值放在 0.02 s
 HP_HZ = 1000                         # 只看 1 kHz 以上（和 keyrec.py 切割訓練資料時相同）
+RECORDING_PRE_SAMPLES = int(0.025 * MODEL_SR)
+STREAM_HP_HZ = 600
+STREAM_RMS_WINDOW = 0.0025
+STREAM_MIN_ENERGY = 0.00020 ** 2
 
 
-def hp_envelope(x, sr):
-    """非因果高通 + 5 ms 平滑能量包絡（與訓練資料的切割方式相同）"""
-    sos = butter(4, HP_HZ, "hp", fs=sr, output="sos")
+def hp_envelope(x, sr, *, cutoff=HP_HZ, window=0.005):
+    """非因果高通及平滑能量包絡。"""
+    sos = butter(4, cutoff, "hp", fs=sr, output="sos")
     h = sosfiltfilt(sos, np.asarray(x, dtype=np.float64))
-    w = max(1, int(0.005 * sr))
+    w = max(1, int(window * sr))
     return np.convolve(h ** 2, np.ones(w) / w, mode="same")
 
 
@@ -39,7 +41,7 @@ def to_model_sr(x, sr):
 @dataclass
 class Keystroke:
     t: float                      # 按鍵在串流中的時間（秒，從串流開始算）
-    clip: np.ndarray              # 0.15 s、44.1 kHz、峰值在 0.02 s 的片段
+    clip: np.ndarray              # 0.15 s、44.1 kHz、峰值在 0.025 s 的片段
     snr_db: float
 
 
@@ -55,9 +57,10 @@ class KeystrokeDetector:
         self.sr = int(sr)
         self.thresh = 10 ** (thresh_db / 10)
         self.refractory = int(refractory * self.sr)
-        self.sos = butter(4, HP_HZ, "hp", fs=self.sr, output="sos")
+        self.sos = butter(4, STREAM_HP_HZ, "hp", fs=self.sr, output="sos")
+        self.clip_sos = butter(4, 250, "hp", fs=MODEL_SR, output="sos")
         self.zi = sosfilt_zi(self.sos) * 0.0
-        self.win = max(1, int(0.005 * self.sr))
+        self.win = max(1, int(STREAM_RMS_WINDOW * self.sr))
         self.buf = np.zeros(0, dtype=np.float32)        # 原始音訊（保留最近幾秒）
         self.env_hist = np.zeros(0, dtype=np.float64)   # 包絡歷史，用來估背景
         self.buf_start = 0                              # buf[0] 對應的串流樣本編號
@@ -67,12 +70,13 @@ class KeystrokeDetector:
         self.tail = np.zeros(self.win - 1)              # 平滑用的前一段尾巴
         self.floor_n = int(floor_sec * self.sr)
         self.keep = int(max(floor_sec, 1.0) * self.sr)
+        self.lookahead = int(0.20 * self.sr)
 
     def floor(self):
         h = self.env_hist[-self.floor_n:]
         if len(h) < int(0.3 * self.sr):
             return None                                  # 剛開始，背景還沒估好
-        return float(np.median(h[::16])) + 1e-15
+        return max(float(np.median(h[::16])), STREAM_MIN_ENERGY)
 
     def feed(self, x):
         x = np.asarray(x, dtype=np.float32).ravel()
@@ -98,10 +102,9 @@ class KeystrokeDetector:
         self.n_total += len(x)
 
         out = []
-        need_after = int(0.20 * self.sr)
-        while self.pending and self.n_total - self.pending[0] >= need_after:
+        while self.pending and self.n_total - self.pending[0] >= self.lookahead:
             s = self.pending.pop(0)
-            ks = self._extract(s, fl)
+            ks = self._extract(s)
             if ks is not None:
                 out.append(ks)
 
@@ -113,23 +116,34 @@ class KeystrokeDetector:
             self.buf_start += drop
         return out
 
-    def _extract(self, s, fl):
+    def finish(self):
+        """Complete already-triggered candidates without detecting any in the padding."""
+        if not self.pending:
+            return []
+        self.buf = np.pad(self.buf, (0, self.lookahead))
+        keys = [self._extract(s) for s in self.pending]
+        self.pending.clear()
+        return [key for key in keys if key is not None]
+
+    def _extract(self, s):
         sr = self.sr
         a = s - int(0.05 * sr) - self.buf_start
-        b = s + int(0.20 * sr) - self.buf_start
+        b = s + self.lookahead - self.buf_start
         if a < 0 or b > len(self.buf):
             return None
         seg = to_model_sr(self.buf[a:b], sr)              # 轉成 44.1 kHz
-        env = hp_envelope(seg, MODEL_SR)
-        o = int(0.05 * MODEL_SR)                          # 觸發點在 seg 裡的位置
-        lo, hi = max(0, o - int(0.005 * MODEL_SR)), o + int(0.030 * MODEL_SR)
-        p = lo + int(np.argmax(env[lo:hi]))               # 觸發後 30 ms 內的峰值 = 按下聲
-        c0 = p - int(PRE * MODEL_SR)
+        env = hp_envelope(seg, MODEL_SR, cutoff=STREAM_HP_HZ, window=STREAM_RMS_WINDOW)
+        o = int(0.05 * MODEL_SR)
+        lo, hi = o - int(0.007 * MODEL_SR), o + int(0.055 * MODEL_SR)
+        p = lo + int(np.argmax(env[lo:hi]))
+        c0 = p - RECORDING_PRE_SAMPLES
         if c0 < 0 or c0 + CLIP > len(seg):
             return None
-        floor44 = np.median(env) + 1e-15
-        snr = 10 * np.log10(env[p] / floor44)
-        return Keystroke(t=s / sr, clip=seg[c0:c0 + CLIP].copy(), snr_db=float(snr))
+        floor44 = max(float(np.median(env)), STREAM_MIN_ENERGY)
+        snr = 10 * np.log10(max(env[p], 1e-15) / floor44)
+        filtered = sosfiltfilt(self.clip_sos, seg)
+        return Keystroke(t=s / sr + (p - o) / MODEL_SR,
+                         clip=filtered[c0:c0 + CLIP].astype(np.float32), snr_db=float(snr))
 
 
 class KeyClassifier:

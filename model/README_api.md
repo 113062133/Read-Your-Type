@@ -34,9 +34,9 @@ python api_server.py --model runs/<實驗名稱>/best.pt --port 8000
 |---|---|
 | `sr` | 送出音訊的取樣率（瀏覽器通常是 44100 或 48000，後端會自動轉換） |
 | `fmt` | `f32`（Float32Array，預設）或 `i16`（Int16Array） |
-| `thresh_db` | 按鍵偵測門檻，預設 15；漏抓就調低，誤抓就調高 |
+| `thresh_db` | 按鍵偵測門檻，預設約 10.9 dB |
 
-**前端 → 後端**：binary 訊息，內容是單聲道 PCM。建議每次送 2048 個樣本（約 46 ms）。
+前端以 binary 訊息傳送單聲道 PCM。網站每次送 1024 個樣本，48 kHz 時約 21 ms。停止時先送最後一包 PCM，再送文字訊息 `finish`。後端完成待處理的按鍵後回覆 `{"type":"done"}`。
 
 **後端 → 前端**：JSON 文字訊息
 
@@ -45,7 +45,10 @@ python api_server.py --model runs/<實驗名稱>/best.pt --port 8000
 
 {"type": "key", "key": "3", "prob": 0.82, "uncertain": false,
  "top": [{"key": "3", "prob": 0.82}, {"key": "2", "prob": 0.11}, {"key": "4", "prob": 0.04}],
- "t": 12.345, "snr_db": 21.3, "latency_ms": 215}
+ "t": 12.345, "snr_db": 21.3, "latency_ms": 215,
+ "decision": {"t": 12.345, "key": "3", "prob": 0.82, "status": "accepted", "output_key": "3"}}
+
+{"type": "decision", "t": 12.8, "key": "non_key", "prob": 0.8, "status": "non_key", "output_key": null}
 
 {"type": "level", "rms": 0.0123}
 ```
@@ -54,7 +57,8 @@ python api_server.py --model runs/<實驗名稱>/best.pt --port 8000
 |---|---|
 | `key` / `prob` | 預測的鍵與機率 |
 | `uncertain` | 機率 < 0.4 時為 true，建議顯示成灰色 |
-| `top` | 前 3 名（可以拿來做密碼或單字還原） |
+| `top` | 機率最高的三個候選 |
+| `decision` | 模型原始判斷。未輸出的候選以獨立的 `type: "decision"` 訊息回傳 |
 | `t` | 按鍵發生時間（從連線開始算，秒） |
 | `snr_db` | 按鍵聲比背景大多少，太低（< 15）代表聲音不清楚 |
 | `latency_ms` | 按下到收到結果的延遲，約 200～300 ms |
@@ -89,7 +93,7 @@ curl -F "file=@typing.wav" http://localhost:8000/api/predict/recording
 
 這個上傳端點固定執行去人聲。音訊會轉成 44.1 kHz 單聲道，扣除人聲後偵測敲擊，做 250 Hz 高通，再切成 150 ms（峰值前留 25 ms）送進分類模型。音檔可以從打字直接開始。
 
-`thresh_db` 預設約為 10.9 dB，等同敲擊偵測使用的 3.5 倍 RMS 底噪門檻。去人聲或分類模型無法使用時，API 回傳 HTTP 503。既有 WebSocket 串流使用原本的偵測流程，整段去人聲目前用在上傳端點。
+`thresh_db` 預設約為 10.9 dB，等同敲擊偵測使用的 3.5 倍 RMS 底噪門檻。去人聲或分類模型無法使用時，API 回傳 HTTP 503。WebSocket 使用串流高通濾波，整段去人聲由上傳端點處理。
 
 ## 3. 單一按鍵 `POST /api/predict/clip`
 

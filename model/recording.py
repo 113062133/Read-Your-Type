@@ -15,6 +15,17 @@ from scripts.speech_source_separation import remove_speech
 
 DEFAULT_THRESHOLD_DB = 20 * log10(3.5)
 PRE_SAMPLES = int(0.025 * MODEL_SR)
+NON_KEY_MIN_PROB = 0.35
+
+
+def resolve_key_prediction(result):
+    if result["key"] != "non_key":
+        return result
+    top = result["top"]
+    if len(top) < 2 or result["prob"] >= NON_KEY_MIN_PROB:
+        return None
+    best_key = top[1]
+    return {**best_key, "top": [best_key, top[0], *top[2:]], "uncertain": True}
 
 
 def recognize_uploaded_recording(audio, sr, classifier, thresh_db=DEFAULT_THRESHOLD_DB):
