@@ -52,7 +52,7 @@ function microphoneError(error: unknown) {
   return '麥克風無法啟動，請確認瀏覽器支援即時音訊並檢查裝置。'
 }
 
-export function LiveRecognition() {
+export function useLiveRecognition() {
   const active = useRef<Capture | null>(null)
   const listeningArea = useRef<HTMLDivElement>(null)
   const [phase, setPhase] = useState<Phase>('idle')
@@ -82,6 +82,7 @@ export function LiveRecognition() {
   async function start() {
     if (active.current) return
     setError('')
+    setResult(null)
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
       setError('此頁面無法使用麥克風。請使用支援音訊的瀏覽器，並透過 localhost 或 HTTPS 開啟。')
       return
@@ -215,6 +216,11 @@ export function LiveRecognition() {
     : phase === 'recording' ? '停止錄音'
     : '正在停止…'
 
+  return { phase, message, error, level, result, start, stop, buttonLabel, listeningArea, liveMode, setLiveMode }
+}
+
+export function LiveRecognition() {
+  const { phase, message, error, level, result, start, stop, buttonLabel, listeningArea, liveMode, setLiveMode } = useLiveRecognition()
   return (
     <section aria-label="即時辨識">
       <p>開始後直接打字，可切換「低延遲即時」或允許約 2 秒延遲的「抗噪準確」模式。</p>

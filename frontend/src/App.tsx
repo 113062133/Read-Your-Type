@@ -157,6 +157,7 @@ export default function App() {
   return (
     <main>
       <h1>Read Your Type</h1>
+      <p><a href="./neon.html">開啟霓虹版 Demo</a></p>
       <div className="result-views" role="group" aria-label="辨識模式">
         <button type="button" aria-pressed={mode === 'upload'} onClick={() => setMode('upload')}>上傳音檔</button>
         <button type="button" aria-pressed={mode === 'live'} onClick={() => setMode('live')}>即時辨識</button>

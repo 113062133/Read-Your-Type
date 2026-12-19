@@ -6,6 +6,15 @@ export function buildTypingPreview(keys: Iterable<string>) {
   return Array.from(keys)
 }
 
+export function keysToText(keys: Iterable<string>): string {
+  const characters: string[] = []
+  for (const key of keys) {
+    if (key === 'backspace') characters.pop()
+    else characters.push(key === 'space' ? ' ' : key === 'enter' ? '\n' : key)
+  }
+  return characters.join('')
+}
+
 export function parseReferenceTokens(text: string): string[] {
   const tokens: string[] = []
   const lower = text.toLowerCase()
