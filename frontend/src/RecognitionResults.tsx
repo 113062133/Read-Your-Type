@@ -1,5 +1,10 @@
-import { Fragment, useState } from 'react'
-import { buildTypingPreview } from './typingPreview'
+import { Fragment, useMemo, useState } from 'react'
+import {
+  buildTypingPreview,
+  countMatchedSequenceKeys,
+  FULL_39_TEST_SEQUENCE,
+  parseReferenceTokens,
+} from './typingPreview'
 
 type Guess = { key: string; prob: number }
 export type KeyResult = Guess & { t: number; uncertain: boolean; top: Guess[] }
@@ -53,25 +58,19 @@ function DecisionTable({ rows, showDecision }: { rows: KeyResult[]; showDecision
   )
 }
 
-function DeletionMark({ count }: { count: number | undefined }) {
-  if (!count) return null
-  return <span className="typing-deletion" data-marker={count === 1 ? '⌫' : `⌫×${count}`} />
-}
-
 function TypingPreview({ keys }: { keys: KeyResult[] }) {
-  const { characters, deletions } = buildTypingPreview(keys.map(({ key }) => key))
+  const tokens = buildTypingPreview(keys.map(({ key }) => key))
   return (
     <>
       <div className="typing-preview" role="region" aria-label="辨識文字" tabIndex={0}>
-        {characters.map((character, i) => (
+        {tokens.map((key, i) => (
           <Fragment key={i}>
-            <DeletionMark count={deletions.get(i)} />
-            {character === ' ' ? <span className="typing-space">{character}</span>
-              : character === '\n' ? <><span className="typing-enter" />{character}</>
-                : character}
+            {key === 'space' ? <span className="typing-space">{' '}</span>
+              : key === 'enter' ? <span className="typing-enter" aria-label="Enter" />
+                : key === 'backspace' ? <span className="typing-deletion" data-marker="⌫" aria-label="Backspace" />
+                  : key}
           </Fragment>
         ))}
-        <DeletionMark count={deletions.get(characters.length)} />
         <span className="typing-caret" aria-hidden="true" />
       </div>
       <p className="typing-legend">␣ 空白、↵ Enter、⌫ Backspace</p>
@@ -81,13 +80,53 @@ function TypingPreview({ keys }: { keys: KeyResult[] }) {
 
 export function RecognitionResults({ result, live = false }: { result: RecordingResult; live?: boolean }) {
   const [showAll, setShowAll] = useState(false)
+  const [referenceInput, setReferenceInput] = useState('')
   const rows = showAll ? result.decisions : result.keys
+
+  const expectedTokens = useMemo(() => parseReferenceTokens(referenceInput), [referenceInput])
+  const predictedTokens = useMemo(() => result.keys.map((k) => k.key), [result.keys])
+  const correctCount = useMemo(
+    () => countMatchedSequenceKeys(expectedTokens, predictedTokens),
+    [expectedTokens, predictedTokens],
+  )
+  const judgedCount = result.n_keys
+  const precisionPct = judgedCount > 0 ? ((correctCount / judgedCount) * 100).toFixed(1) : '0.0'
+  const recallPct = expectedTokens.length > 0 ? ((correctCount / expectedTokens.length) * 100).toFixed(1) : '0.0'
 
   return (
     <section aria-label="辨識結果">
       <h2>辨識結果</h2>
       <p role="status">共 {result.n_keys} 下按鍵</p>
       <TypingPreview keys={result.keys} />
+      <div className="accuracy-box" aria-label="判斷正確率對照">
+        <label htmlFor={live ? 'ref-keys-live' : 'ref-keys-upload'}>
+          對照實際輸入按鍵（計算「判斷正確 / 判斷」百分比）
+        </label>
+        <input
+          id={live ? 'ref-keys-live' : 'ref-keys-upload'}
+          type="text"
+          value={referenceInput}
+          placeholder="輸入實際打的字（空白＝␣，也可用下方按鈕插入 ↵ / ⌫ 或套用 39 鍵測試序列）"
+          onChange={(event) => setReferenceInput(event.target.value)}
+        />
+        <div className="prompt-presets">
+          <button type="button" onClick={() => setReferenceInput(FULL_39_TEST_SEQUENCE)}>
+            套用 39 鍵測試序列（a-z 1-0 ␣↵⌫）
+          </button>
+          <button type="button" onClick={() => setReferenceInput((v) => v + '␣')}>+ ␣ Space</button>
+          <button type="button" onClick={() => setReferenceInput((v) => v + '↵')}>+ ↵ Enter</button>
+          <button type="button" onClick={() => setReferenceInput((v) => v + '⌫')}>+ ⌫ Backspace</button>
+          {referenceInput && (
+            <button type="button" onClick={() => setReferenceInput('')}>清空</button>
+          )}
+        </div>
+        {expectedTokens.length > 0 && (
+          <p className="accuracy-stats" role="status">
+            <strong>判斷正確 / 判斷：{correctCount} / {judgedCount}（{precisionPct}%）</strong>
+            <span> · 實際按鍵命中：{correctCount} / {expectedTokens.length}（{recallPct}%）</span>
+          </p>
+        )}
+      </div>
       <div className="result-views" role="group" aria-label="結果檢視">
         <button type="button" aria-pressed={!showAll} onClick={() => setShowAll(false)}>只看按鍵</button>
         <button type="button" aria-pressed={showAll} onClick={() => setShowAll(true)}>

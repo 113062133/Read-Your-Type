@@ -19,8 +19,19 @@ def main():
         return 1
 
     env = os.environ.copy()
+    local_39_model = ROOT / "model/best_39.local.pt"
+    local_model = ROOT / "model/best.local.pt"
+    local_gate = ROOT / "model/key_gate.local.pt"
     if env.get("KEY_MODEL"):
         env["KEY_MODEL"] = str(Path(env["KEY_MODEL"]).expanduser().resolve())
+    elif local_39_model.is_file() and local_gate.is_file():
+        env["KEY_MODEL"] = str(local_39_model.resolve())
+    elif local_model.is_file():
+        env["KEY_MODEL"] = str(local_model.resolve())
+    if env.get("KEY_GATE_MODEL"):
+        env["KEY_GATE_MODEL"] = str(Path(env["KEY_GATE_MODEL"]).expanduser().resolve())
+    elif local_gate.is_file():
+        env["KEY_GATE_MODEL"] = str(local_gate.resolve())
     audio_dir = ROOT / "making_data"
     model_cwd = audio_dir if (audio_dir / "checkpoints/MossFormer2_SE_48K/last_best_checkpoint").is_file() else ROOT
     processes = []

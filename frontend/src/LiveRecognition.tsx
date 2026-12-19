@@ -3,6 +3,12 @@ import workletUrl from './pcm-worklet.js?url&no-inline'
 import { RecognitionResults, type Decision, type KeyResult, type RecordingResult } from './RecognitionResults'
 
 type Phase = 'idle' | 'connecting' | 'recording' | 'stopping'
+type LiveMode = 'fast' | 'accurate'
+
+const LIVE_MODE_LABELS: Record<LiveMode, string> = {
+  fast: '低延遲模式（約 0.2 秒）：滑動頻譜降噪 ＋ KeyGate 把關（一般／低延遲推薦）',
+  accurate: '抗噪準確模式（允許約 2 秒延遲）：ClearVoice 扣人聲 ＋ AudioSep 抓位置 ＋ KeyGate（吵雜環境推薦）',
+}
 type Capture = {
   context: AudioContext
   stream?: MediaStream
@@ -50,6 +56,7 @@ export function LiveRecognition() {
   const active = useRef<Capture | null>(null)
   const listeningArea = useRef<HTMLDivElement>(null)
   const [phase, setPhase] = useState<Phase>('idle')
+  const [liveMode, setLiveMode] = useState<LiveMode>('fast')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [level, setLevel] = useState(0)
@@ -110,16 +117,21 @@ export function LiveRecognition() {
       session.processor = processor
       processor.onprocessorerror = () => finish(session, '即時音訊處理已中斷。')
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-      const socket = new WebSocket(`${protocol}//${location.host}/ws/stream?sr=${context.sampleRate}&fmt=f32`)
+      const params = new URLSearchParams({
+        sr: String(context.sampleRate),
+        fmt: 'f32',
+        mode: liveMode,
+      })
+      const socket = new WebSocket(`${protocol}//${location.host}/ws/stream?${params.toString()}`)
       session.socket = socket
       setMessage('正在連線到辨識服務…')
-      session.timeout = window.setTimeout(() => finish(session, '辨識服務連線逾時。'), 8000)
+      session.timeout = window.setTimeout(() => finish(session, '辨識服務連線逾時。'), 10000)
       socket.onerror = () => finish(session, '即時辨識服務連線失敗。')
       socket.onclose = () => finish(session, '即時辨識服務已中斷。')
       let sentSamples = 0
       processor.port.onmessage = ({ data }: MessageEvent<ArrayBuffer | null>) => {
         if (active.current !== session || socket.readyState !== WebSocket.OPEN) return
-        if (socket.bufferedAmount > context.sampleRate * 4) {
+        if (socket.bufferedAmount > context.sampleRate * 16) {
           finish(session, '即時連線速度不足，已停止錄音。')
           return
         }
@@ -130,7 +142,11 @@ export function LiveRecognition() {
           socket.send(data)
           sentSamples += data.byteLength / Float32Array.BYTES_PER_ELEMENT
           if (!calibrated && sentSamples >= context.sampleRate * 0.35 && session.phase === 'recording') {
-            setMessage('正在錄音，請開始打字。')
+            setMessage(
+              liveMode === 'accurate'
+                ? '正在錄音（抗噪準確模式，結果約延遲 2 秒顯示），請開始打字。'
+                : '正在錄音（低延遲模式），請開始打字。',
+            )
           }
         }
       }
@@ -191,7 +207,7 @@ export function LiveRecognition() {
     capture.source?.disconnect()
     capture.stream?.getTracks().forEach((track) => track.stop())
     capture.processor?.port.postMessage('flush')
-    capture.timeout = window.setTimeout(() => finish(capture, '錄音已停止，最後的辨識結果未能完整收到。'), 5000)
+    capture.timeout = window.setTimeout(() => finish(capture, '錄音已停止，最後的辨識結果未能完整收到。'), 15000)
   }
 
   const buttonLabel = phase === 'idle' ? '開始即時辨識'
@@ -201,7 +217,20 @@ export function LiveRecognition() {
 
   return (
     <section aria-label="即時辨識">
-      <p>開始後直接打字，網站會依麥克風收到的按鍵聲更新結果。</p>
+      <p>開始後直接打字，可切換「低延遲即時」或允許約 2 秒延遲的「抗噪準確」模式。</p>
+      <div className="field-group" style={{ marginBottom: '0.85rem' }}>
+        <label htmlFor="live-mode">即時辨識模式</label>
+        <select
+          id="live-mode"
+          value={liveMode}
+          disabled={phase !== 'idle'}
+          onChange={(event) => setLiveMode(event.target.value as LiveMode)}
+        >
+          {(Object.keys(LIVE_MODE_LABELS) as LiveMode[]).map((key) => (
+            <option key={key} value={key}>{LIVE_MODE_LABELS[key]}</option>
+          ))}
+        </select>
+      </div>
       <div className="live-controls">
         <button type="button" disabled={phase === 'stopping'} onClick={(event) => {
           event.currentTarget.blur()

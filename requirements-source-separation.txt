@@ -1,3 +1,7 @@
-# Install in a dedicated virtual environment; ClearVoice downloads the
-# MossFormer2_SE_48K checkpoint on first use.
+# Install in a dedicated virtual environment (.venv-separation).
+# ClearVoice downloads MossFormer2_SE_48K and AudioSep downloads nielsr/audiosep-demo on first use.
+numpy<2
 clearvoice==0.1.2
+huggingface_hub>=0.24,<1
+transformers>=4.28,<5
+torchlibrosa==0.1.0

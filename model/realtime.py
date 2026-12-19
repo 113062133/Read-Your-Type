@@ -5,14 +5,19 @@ api_server.py 和本機測試都用這個檔案。流程：
 
 可接受任何取樣率：偵測在原始取樣率上做，切出的片段再轉成 44.1 kHz 給模型。
 """
+import sys
 import time
 from dataclasses import dataclass, field
 from math import gcd
+from pathlib import Path
 
 import numpy as np
 from scipy.signal import butter, sosfilt, sosfilt_zi, sosfiltfilt, resample_poly
 
 import config
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from scripts.audio_cleaning import reduce_background_sliding
 
 MODEL_SR = config.SR                 # 44100
 CLIP = config.SEG_LEN                # 6615 = 0.15 s
@@ -53,12 +58,14 @@ class KeystrokeDetector:
     - 觸發後等到聲音收齊（0.2 s）才切片段，所以每個按鍵約有 0.2 s 的延遲
     """
 
-    def __init__(self, sr, thresh_db=15.0, refractory=0.18, floor_sec=3.0):
+    def __init__(self, sr, thresh_db=15.0, refractory=0.18, floor_sec=3.0, *, clean_background=False):
         self.sr = int(sr)
         self.thresh = 10 ** (thresh_db / 10)
         self.refractory = int(refractory * self.sr)
+        self.clean_background = bool(clean_background)
         self.sos = butter(4, STREAM_HP_HZ, "hp", fs=self.sr, output="sos")
         self.clip_sos = butter(4, 250, "hp", fs=MODEL_SR, output="sos")
+        self.upper_sos = butter(4, 2000, "hp", fs=MODEL_SR, output="sos")
         self.zi = sosfilt_zi(self.sos) * 0.0
         self.win = max(1, int(STREAM_RMS_WINDOW * self.sr))
         self.buf = np.zeros(0, dtype=np.float32)        # 原始音訊（保留最近幾秒）
@@ -131,11 +138,31 @@ class KeystrokeDetector:
         b = s + self.lookahead - self.buf_start
         if a < 0 or b > len(self.buf):
             return None
-        seg = to_model_sr(self.buf[a:b], sr)              # 轉成 44.1 kHz
+        seg_raw = to_model_sr(self.buf[a:b], sr)          # 轉成 44.1 kHz
+        if self.clean_background:
+            ctx_a = max(0, b - int(1.5 * sr))
+            ctx44 = to_model_sr(self.buf[ctx_a:b], sr)
+            cleaned_ctx = reduce_background_sliding(ctx44, sr=MODEL_SR)
+            seg = cleaned_ctx[-len(seg_raw):] if len(cleaned_ctx) >= len(seg_raw) else reduce_background_sliding(seg_raw, sr=MODEL_SR)
+        else:
+            seg = seg_raw
         env = hp_envelope(seg, MODEL_SR, cutoff=STREAM_HP_HZ, window=STREAM_RMS_WINDOW)
         o = int(0.05 * MODEL_SR)
         lo, hi = o - int(0.007 * MODEL_SR), o + int(0.055 * MODEL_SR)
         p = lo + int(np.argmax(env[lo:hi]))
+        if self.clean_background:
+            rms_env = np.sqrt(np.maximum(env, 0.0))
+            upper_h = sosfiltfilt(self.upper_sos, np.asarray(seg, dtype=np.float64))
+            w_up = max(1, int(0.0025 * MODEL_SR))
+            upper_rms = np.sqrt(np.maximum(np.convolve(upper_h ** 2, np.ones(w_up) / w_up, mode="same"), 0.0))
+            lvl = rms_env[p]
+            around = rms_env[max(0, p - int(0.008 * MODEL_SR)):p + int(0.012 * MODEL_SR)]
+            context = rms_env[max(0, p - int(0.085 * MODEL_SR)):max(0, p - int(0.010 * MODEL_SR))]
+            if (upper_rms[p] < 0.25 * lvl
+                    and np.count_nonzero(around > 0.45 * lvl) >= int(0.009 * MODEL_SR)
+                    and len(context) >= int(0.020 * MODEL_SR)
+                    and lvl < 3.0 * np.percentile(context, 90)):
+                return None
         c0 = p - RECORDING_PRE_SAMPLES
         if c0 < 0 or c0 + CLIP > len(seg):
             return None

@@ -2,6 +2,8 @@
 
 輸入一段 0.15 秒的按鍵聲，判斷按的是哪個鍵。主模型為 SmallCNN，ResNet-18 為對照。
 
+若只需要判斷有沒有打字及估計每秒次數，請看[獨立即時展示、現場補測與比較結果](../docs/typing_activity.md)。
+
 ## 安裝
 
 ```bash
@@ -61,6 +63,8 @@ python train_cnn.py --raw <訓練資料夾> --split none --test-raw <測試資�
 | `--no-noise-aug` | 真實背景噪音 augmentation |
 
 ## 測試與預測
+
+若要重現 39 鍵加 `non_key` 的展示評估，請見[同檔重播與漏失分析](../docs/demo_audit.md)。這個實驗使用另外保存的模型與四場連續錄音。下列片段測試的分母不同。
 
 ```bash
 # 用存好的模型測試外部資料夾
