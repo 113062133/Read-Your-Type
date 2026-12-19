@@ -4,7 +4,11 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-import torch
+
+try:
+    import torch
+except ImportError:
+    raise unittest.SkipTest("PyTorch not installed")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from key_gate import AUX_DIM, KeyGate, KeyGateNet, extract_gate_aux_features

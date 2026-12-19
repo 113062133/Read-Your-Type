@@ -3,11 +3,15 @@
 from pathlib import Path
 
 import numpy as np
-import torch
-from torch import nn
 
 import config
-import features
+
+try:  # torch is optional so the API can boot (and CI can test) without model dependencies
+    import torch
+    from torch import nn
+except ImportError:  # pragma: no cover - exercised in torch-free CI
+    torch = None
+    nn = None
 
 SR = config.SR
 CLIP = config.SEG_LEN
@@ -81,7 +85,7 @@ def extract_gate_aux_features(clips: np.ndarray) -> np.ndarray:
     return np.clip(out, -120.0, 120.0).astype(np.float32)
 
 
-class KeyGateNet(nn.Module):
+class KeyGateNet(nn.Module if nn is not None else object):
     """Unfrozen 4-block 2D CNN on 64x64 Log-Mel + auxiliary pre-norm acoustic features."""
 
     def __init__(self, aux_dim: int = AUX_DIM, dropout: float = 0.25):
@@ -113,7 +117,7 @@ class KeyGateNet(nn.Module):
             nn.Linear(64, 1),
         )
 
-    def forward(self, mel: torch.Tensor, aux: torch.Tensor) -> torch.Tensor:
+    def forward(self, mel, aux):
         feat_map = self.f(mel)
         emb = 0.5 * (feat_map.mean(dim=(-2, -1)) + feat_map.amax(dim=(-2, -1)))
         aux_emb = self.aux_mlp(aux)
@@ -124,6 +128,8 @@ class KeyGate:
     """Runtime inference wrapper for the binary Key vs Non-Key CNN Gate."""
 
     def __init__(self, ckpt_path, device=None):
+        if torch is None:
+            raise ImportError("KeyGate requires PyTorch; install model/requirements.txt")
         self.ckpt_path = str(Path(ckpt_path))
         ck = torch.load(self.ckpt_path, map_location="cpu", weights_only=False)
         if int(ck.get("version", 0)) != 1:
@@ -148,6 +154,8 @@ class KeyGate:
         X = np.asarray(clips, dtype=np.float32).reshape(-1, CLIP)
         if len(X) == 0:
             return np.empty(0, dtype=np.float32)
+
+        import features
 
         aux = (extract_gate_aux_features(X) - self.aux_mu) / self.aux_sd
         mel = (features.mel_spec(features.max_norm(X)) - self.mel_mu) / self.mel_sd

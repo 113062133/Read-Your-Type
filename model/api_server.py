@@ -347,7 +347,7 @@ def main():
     if gate_path is not None and gate_path.is_file():
         try:
             KEY_GATE = KeyGate(gate_path)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        except (ImportError, OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
             logging.getLogger(__name__).warning("無法載入二元 KeyGate 權重 %s：%s", gate_path, exc)
         else:
             print(f"二元按鍵驗證 Gate：{gate_path} (strong={KEY_GATE.strong_threshold}, weak={KEY_GATE.threshold})")
