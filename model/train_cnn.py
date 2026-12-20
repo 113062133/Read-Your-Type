@@ -36,6 +36,61 @@ class SmallCNN(nn.Module):
         return self.head(self.f(x))
 
 
+class CoordAttSmallCNN(nn.Module):
+    """Warm-startable SmallCNN + 4-subband impact-focused frequency residual head for adjacent-key disambiguation."""
+
+    def __init__(self, n_cls):
+        super().__init__()
+        def blk(i, o):
+            return nn.Sequential(nn.Conv2d(i, o, 3, padding=1), nn.BatchNorm2d(o), nn.ReLU(),
+                                 nn.Conv2d(o, o, 3, padding=1), nn.BatchNorm2d(o), nn.ReLU(), nn.MaxPool2d(2))
+        self.f = nn.Sequential(blk(1, 32), blk(32, 64), blk(64, 128), blk(128, 256))
+        self.head = nn.Sequential(nn.AdaptiveAvgPool2d(1), nn.Flatten(), nn.Dropout(0.3), nn.Linear(256, n_cls))
+        self.freq_proj = nn.Sequential(
+            nn.Conv2d(256, 40, 1, bias=False),
+            nn.BatchNorm2d(40),
+            nn.SiLU(inplace=True),
+        )
+        self.freq_head = nn.Sequential(
+            nn.LayerNorm(160),
+            nn.Dropout(0.35),
+            nn.Linear(160, n_cls),
+        )
+        nn.init.zeros_(self.freq_head[-1].weight)
+        nn.init.zeros_(self.freq_head[-1].bias)
+
+    def forward(self, x):
+        feat = self.f(x)
+        # Focus subband pooling on impact & bottom-out phases (columns 0..2 of 4 -> 0..112 ms) while preserving 4 freq bands
+        impact = self.freq_proj(feat[:, :, :, :3])
+        f_sub = 0.5 * (F.adaptive_avg_pool2d(impact, (4, 1)) + F.adaptive_max_pool2d(impact, (4, 1)))
+        return self.head(feat) + self.freq_head(f_sub.flatten(1))
+
+
+class SmallEnsembleCNN(nn.Module):
+    """Single-checkpoint ensemble combining global SmallCNNs + frequency-subband CoordAttSmallCNN.
+
+    Expects top-level checkpoint `mu=0.0, sd=1.0` so each branch applies its own exact `(mu, sd)` buffer and returns
+    `log(mean_softmax_prob)`, making external `.softmax(1)` recover the exact probability average.
+    """
+
+    def __init__(self, n_cls, arches=("small", "small", "small_coord")):
+        super().__init__()
+        self.branches = nn.ModuleList(
+            [CoordAttSmallCNN(n_cls) if a == "small_coord" else SmallCNN(n_cls) for a in arches]
+        )
+        self.register_buffer("mus", torch.zeros(len(arches), dtype=torch.float32))
+        self.register_buffer("sds", torch.ones(len(arches), dtype=torch.float32))
+
+    def forward(self, x):
+        probs = []
+        for idx, branch in enumerate(self.branches):
+            normed = (x - self.mus[idx]) / self.sds[idx]
+            probs.append(branch(normed).softmax(dim=1))
+        mean_prob = torch.stack(probs, dim=0).mean(dim=0)
+        return torch.log(mean_prob.clamp(min=1e-12))
+
+
 def resnet18(n_cls, pretrained):
     import torchvision
     m = torchvision.models.resnet18(weights="IMAGENET1K_V1" if pretrained else None)
@@ -48,7 +103,13 @@ def resnet18(n_cls, pretrained):
 
 
 def build_model(arch, n_cls, pretrained=False):
-    return resnet18(n_cls, pretrained) if arch == "resnet18" else SmallCNN(n_cls)
+    if arch == "resnet18":
+        return resnet18(n_cls, pretrained)
+    if arch == "small_coord":
+        return CoordAttSmallCNN(n_cls)
+    if arch == "small_ensemble":
+        return SmallEnsembleCNN(n_cls)
+    return SmallCNN(n_cls)
 
 
 def augment(x, max_shift=6, f_mask=8, t_mask=8):
@@ -149,7 +210,7 @@ def topk(prob, y, k):
 def main():
     ap = argparse.ArgumentParser()
     splits.add_args(ap)
-    ap.add_argument("--arch", choices=["small", "resnet18"], default="small")
+    ap.add_argument("--arch", choices=["small", "small_coord", "resnet18"], default="small")
     ap.add_argument("--pretrained", action="store_true")
     ap.add_argument("--no-norm", action="store_true", help="消融：不做最大振幅正規化")
     ap.add_argument("--no-aug", action="store_true", help="消融：不做 SpecAugment / 時間平移")

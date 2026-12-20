@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { buildTypingPreview } from '../typingPreview'
+import { keysToText } from '../typingPreview'
 import { useLiveRecognition } from '../LiveRecognition'
 import BootSequence, { introDisabled, saveIntroPreference } from './BootSequence'
 import { Countermeasure, useCountermeasure } from './Countermeasure'
@@ -28,7 +28,7 @@ export default function App() {
   const lastInput = debugText?.slice(-1).toUpperCase()
   const lastDebugKey = debugLog[debugLog.length - 1]?.key
   const recording = liveSelected ? live.result : null
-  const recordingText = recording ? buildTypingPreview(recording.keys.map(key => key.key)).characters.join('') : ''
+  const recordingText = recording ? keysToText(recording.keys.map(key => key.key)) : ''
   const modelKey = recording?.keys.at(-1)
   const modelLabel = modelKey?.key
   const modelActive = modelLabel === 'space' ? ' ' : modelLabel === 'enter' ? '\n'
