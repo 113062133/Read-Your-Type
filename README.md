@@ -33,10 +33,10 @@ python3.11 -m venv .venv-separation
 
 | 權重 | 用途 |
 |---|---|
-| 按鍵分類器 | 預測候選音訊片段對應的實體按鍵 |
-| KeyGate | 判斷候選片段是否包含敲擊聲，供系統決定是否保留分類結果 |
+| [key_classifier_39_ensemble.local.pt](https://github.com/113062133/Read-Your-Type/releases/download/dev-demo-weights-v1/key_classifier_39_ensemble.local.pt) | 預測候選音訊片段對應的實體按鍵 |
+| [key_gate_binary.local.pt](https://github.com/113062133/Read-Your-Type/releases/download/dev-demo-weights-v1/key_gate_binary.local.pt) | 判斷候選片段是否包含敲擊聲，供系統決定是否保留分類結果 |
 
-專題使用的錄音、標註和權重另行保存。請透過 **【待填：評分者可使用的下載位置或聯絡方式】** 取得對應版本。打字活動偵測使用獨立權重，檔名與放置方式見[打字聲偵測文件](docs/typing_activity.md)。
+這兩份檔案是雙階段 Demo 權重，可從 [GitHub Pre-release](https://github.com/113062133/Read-Your-Type/releases/tag/dev-demo-weights-v1) 下載。論文使用的錄音與標註另行保存，取得方式【待填】。打字活動偵測使用獨立權重，檔名與放置方式見[打字聲偵測文件](docs/typing_activity.md)。
 
 ### 3. 啟動並確認模型已載入
 
