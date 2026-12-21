@@ -100,3 +100,5 @@ python -m unittest discover -s model/tests -v
 ~~~
 
 分支、PR 與 CI 細節見[專案架構與工作規則](docs/working_rules.md)。GitHub Actions 的安裝與測試步驟見 [CI 設定](.github/workflows/ci.yml)。
+
+選用的本地語言模型校正功能、Windows／Mac 模型下載與測試方式見[本地文字校正](docs/text_correction.md)。

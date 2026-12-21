@@ -3,6 +3,7 @@ import {
   buildTypingPreview,
   countMatchedSequenceKeys,
   FULL_39_TEST_SEQUENCE,
+  keysToText,
   parseReferenceTokens,
 } from './typingPreview'
 
@@ -79,6 +80,28 @@ function TypingPreview({ keys }: { keys: KeyResult[] }) {
 }
 
 export function RecognitionResults({ result, live = false }: { result: RecordingResult; live?: boolean }) {
+  const [correction, setCorrection] = useState<{ source: string; text: string } | null>(null)
+  const [correcting, setCorrecting] = useState(false)
+  const [correctionError, setCorrectionError] = useState('')
+  const [profile, setProfile] = useState('windows')
+  const source = JSON.stringify(result.keys)
+  async function correct() {
+    const snapshot = source
+    setCorrecting(true)
+    setCorrectionError('')
+    try {
+      const response = await fetch('/api/correct-text', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ original_text: keysToText(result.keys.map(k => k.key)), profile,
+          events: result.keys.map(k => ({ key: k.key, top: k.top.slice(0, 3) })) }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.detail || '校正失敗')
+      setCorrection({ source: snapshot, text: data.corrected_text })
+    } catch (error) {
+      setCorrectionError(error instanceof Error ? error.message : '校正失敗')
+    } finally { setCorrecting(false) }
+  }
   const [showAll, setShowAll] = useState(false)
   const [referenceInput, setReferenceInput] = useState('')
   const rows = showAll ? result.decisions : result.keys
@@ -98,6 +121,18 @@ export function RecognitionResults({ result, live = false }: { result: Recording
       <h2>辨識結果</h2>
       <p role="status">共 {result.n_keys} 下按鍵</p>
       <TypingPreview keys={result.keys} />
+      <div aria-label="本地文字校正">
+        <select aria-label="校正模型" value={profile} onChange={e => { setProfile(e.target.value); setCorrection(null) }} disabled={correcting}>
+          <option value="windows">Windows · Qwen3-0.6B</option>
+          <option value="mac">Mac Apple Silicon · Qwen2.5-7B (4-bit)</option>
+        </select>
+        <button onClick={correct} disabled={correcting || !result.keys.length}>
+          {correcting ? '本地校正中…' : '本地英文拼字校正'}
+        </button>
+        {correction?.source === source && <p aria-label="校正文字">校正建議：{correction.text}</p>}
+        {correctionError && <p role="alert">{correctionError}</p>}
+        <p>參考 Top-3 與英文上下文，可補字或改成其他相近字。上方原始辨識與準確率維持原值。</p>
+      </div>
       <div className="accuracy-box" aria-label="判斷正確率對照">
         <label htmlFor={live ? 'ref-keys-live' : 'ref-keys-upload'}>
           對照實際輸入按鍵（計算「判斷正確 / 判斷」百分比）
