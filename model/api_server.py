@@ -20,6 +20,9 @@ import logging
 import os
 import time
 from pathlib import Path
+from typing import Literal
+from pydantic import BaseModel, Field
+from text_correction import correct_text
 from zipfile import BadZipFile
 
 import numpy as np
@@ -49,6 +52,32 @@ CLF: KeyClassifier = None
 WEAK_DETECTOR: WeakOnsetDetector = None
 KEY_GATE: KeyGate = None
 LOW_CONF = 0.4          # 機率低於這個值時標記 uncertain，前端可以顯示成灰色
+
+
+class CorrectionGuess(BaseModel):
+    key: str = Field(min_length=1, max_length=16)
+    prob: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
+class CorrectionEvent(BaseModel):
+    key: str = Field(min_length=1, max_length=16)
+    top: list[CorrectionGuess] = Field(min_length=3, max_length=3)
+
+
+class CorrectionRequest(BaseModel):
+    original_text: str = Field(min_length=1, max_length=256)
+    events: list[CorrectionEvent] = Field(min_length=1, max_length=256)
+    profile: Literal['windows', 'mac'] | None = None
+
+
+@app.post('/api/correct-text')
+def correct_recognized_text(body: CorrectionRequest):
+    try:
+        return correct_text(body.original_text, [event.model_dump() for event in body.events], body.profile)
+    except (FileNotFoundError, ImportError) as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(502, '校正模型輸出無效，原始辨識結果已保留。') from exc
 
 
 def prepare_pcm(samples: np.ndarray) -> np.ndarray:

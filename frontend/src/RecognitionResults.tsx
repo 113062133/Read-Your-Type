@@ -1,8 +1,10 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { LatestCorrectionQueue } from './correctionQueue'
 import {
   buildTypingPreview,
   countMatchedSequenceKeys,
   FULL_39_TEST_SEQUENCE,
+  keysToText,
   parseReferenceTokens,
 } from './typingPreview'
 
@@ -79,6 +81,47 @@ function TypingPreview({ keys }: { keys: KeyResult[] }) {
 }
 
 export function RecognitionResults({ result, live = false }: { result: RecordingResult; live?: boolean }) {
+  type Snapshot = { keys: KeyResult[]; profile: string }
+  const [correction, setCorrection] = useState<{ source: string; text: string; count: number; profile: string } | null>(null)
+  const [correcting, setCorrecting] = useState(false)
+  const [correctionError, setCorrectionError] = useState('')
+  const [profile, setProfile] = useState(() => /Mac/.test(navigator.platform) ? 'mac' : 'windows')
+  const [automatic, setAutomatic] = useState(true)
+  const queue = useRef<LatestCorrectionQueue<Snapshot> | null>(null)
+  const source = JSON.stringify(result.keys)
+  useEffect(() => {
+    if (!automatic) return
+    let active = true
+    const worker = new LatestCorrectionQueue<Snapshot>(async ({ keys, profile: selectedProfile }) => {
+      if (!active) return
+      setCorrecting(true)
+      setCorrectionError('')
+      try {
+        if (keys.some(k => !k.top || k.top.length < 3)) {
+          throw new Error('辨識結果缺少真實 Top-3，無法送出校正。')
+        }
+        const response = await fetch('/api/correct-text', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ original_text: keysToText(keys.map(k => k.key)), profile: selectedProfile,
+            events: keys.map(k => ({ key: k.key, top: k.top.slice(0, 3) })) }),
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '校正輸入格式不符')
+        if (active) setCorrection({ source: JSON.stringify(keys), text: data.corrected_text,
+          count: keys.length, profile: selectedProfile })
+      } finally { if (active) setCorrecting(false) }
+    }, error => { if (active) setCorrectionError(error instanceof Error ? error.message : '校正失敗') })
+    queue.current = worker
+    return () => { active = false; worker.dispose(); queue.current = null }
+  }, [automatic])
+  useEffect(() => {
+    const keys: KeyResult[] = JSON.parse(source)
+    if (automatic && keys.length && keysToText(keys.map(k => k.key)).length) {
+      queue.current?.submit({ keys, profile })
+    } else queue.current?.clearPending()
+  }, [source, profile, automatic])
+  const visibleCorrection = correction?.profile === profile &&
+    JSON.stringify(result.keys.slice(0, correction.count)) === correction.source ? correction : null
   const [showAll, setShowAll] = useState(false)
   const [referenceInput, setReferenceInput] = useState('')
   const rows = showAll ? result.decisions : result.keys
@@ -98,6 +141,19 @@ export function RecognitionResults({ result, live = false }: { result: Recording
       <h2>辨識結果</h2>
       <p role="status">共 {result.n_keys} 下按鍵</p>
       <TypingPreview keys={result.keys} />
+      <div aria-label="本地文字校正">
+        <label><input type="checkbox" checked={automatic} onChange={e => {
+          setAutomatic(e.target.checked); setCorrecting(false)
+        }} />自動轉送 Qwen 校正</label>
+        <select aria-label="校正模型" value={profile} onChange={e => { setProfile(e.target.value); setCorrection(null) }} disabled={correcting}>
+          <option value="windows">Windows · Qwen3-0.6B</option>
+          <option value="mac">Mac Apple Silicon · Qwen2.5-7B (4-bit)</option>
+        </select>
+        {automatic && <p role="status">{correcting ? 'Qwen 校正中…' : '辨識結果更新後自動校正'}</p>}
+        {visibleCorrection && <p aria-label="校正文字">校正文字（前 {visibleCorrection.count} 下）：{visibleCorrection.text}</p>}
+        {correctionError && <p role="alert">{correctionError}</p>}
+        <p>參考 Top-3 與英文上下文，可補字或改成其他相近字。上方原始辨識與準確率維持原值。</p>
+      </div>
       <div className="accuracy-box" aria-label="判斷正確率對照">
         <label htmlFor={live ? 'ref-keys-live' : 'ref-keys-upload'}>
           對照實際輸入按鍵（計算「判斷正確 / 判斷」百分比）
