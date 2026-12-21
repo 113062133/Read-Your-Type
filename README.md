@@ -87,6 +87,10 @@ npm run dev
 | tests/、model/tests/ | 音訊處理與模型 API 測試 |
 | docs/ | 操作方式、實驗紀錄及團隊工作規則 |
 
+## 團隊分工
+
+各組員的負責項目見[團隊分工表](docs/team-contributions.md)。
+
 ## 開發與驗證
 
 開發工作從 dev 建立分支，完成後透過 PR 合回 dev。準備正式繳交時，再將驗證過的版本合併到 main。
