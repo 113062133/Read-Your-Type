@@ -17,9 +17,9 @@ cd Read-Your-Type
 
 ## 啟動 Demo
 
-### 1. 安裝依賴
+### 1. 環境設定與依賴安裝
 
-整合啟動流程適用於 macOS／Linux。建議使用 Node.js 22.12 以上及 Python 3.11。從專案根目錄執行下列指令。
+整合啟動流程適用於 macOS／Linux。請準備 Node.js 22.12 以上（含 npm）及 Python 3.11。從專案根目錄執行下列指令。
 
 ~~~bash
 npm --prefix frontend ci
@@ -36,7 +36,7 @@ python3.11 -m venv .venv-separation
 | [key_classifier_39_ensemble.local.pt](https://github.com/113062133/Read-Your-Type/releases/download/dev-demo-weights-v1/key_classifier_39_ensemble.local.pt) | 預測候選音訊片段對應的實體按鍵 |
 | [key_gate_binary.local.pt](https://github.com/113062133/Read-Your-Type/releases/download/dev-demo-weights-v1/key_gate_binary.local.pt) | 判斷候選片段是否包含敲擊聲，供系統決定是否保留分類結果 |
 
-這兩份檔案是雙階段 Demo 權重，可從 [GitHub Pre-release](https://github.com/113062133/Read-Your-Type/releases/tag/dev-demo-weights-v1) 下載。論文使用的錄音與標註另行保存。打字活動偵測使用獨立權重，檔名與放置方式見[打字聲偵測文件](docs/typing_activity.md)。
+這兩份檔案是雙階段 Demo 權重，可從 [GitHub Pre-release](https://github.com/113062133/Read-Your-Type/releases/tag/dev-demo-weights-v1) 下載。打字活動偵測使用獨立權重，檔名與放置方式見[打字聲偵測文件](docs/typing_activity.md)。
 
 ### 3. 啟動並確認模型已載入
 
@@ -58,21 +58,25 @@ npm run dev
 | [模型狀態](http://127.0.0.1:8000/api/health) | 確認分類器和 KeyGate 的載入狀態。 |
 | [API 文件](http://127.0.0.1:8000/docs) | 查看 API 路由及輸入輸出格式。 |
 
+### 4. 用自己的錄音試跑
+
+錄製一段鍵盤敲擊聲並儲存為 WAV 或 FLAC，開啟原始介面上傳。若要核對辨識結果，可記下按鍵順序，再和畫面的輸出比對。
+
 ## 系統流程
 
 預錄音檔先經人聲與背景噪音抑制，再找出候選敲擊位置並擷取片段。KeyGate 與按鍵分類器各自評估同一批候選片段，系統綜合兩者的結果決定要輸出哪些按鍵。
 
 即時辨識由瀏覽器透過 WebSocket 將音訊送到本機推論服務。原始介面可選低延遲的 fast 或採用緩衝處理的 accurate。
 
-## 論文結果與重現方式
+## 論文結果摘要
 
-論文 *Read Your Type: Identifying Laptop Keystrokes from Acoustic Recordings* 分開評估切片的按鍵分類和整段錄音的序列辨識。以下表號對應論文。
+論文 *Read Your Type: Identifying Laptop Keystrokes from Acoustic Recordings* 分開評估切片分類與連續錄音辨識。原始錄音與標註由團隊另行保存。
 
-| 論文表格 | 評估內容 | 重現所需資料與說明 |
-|---|---|---|
-| **表 1：十鍵切片分類** | 用 1,000 個切片做五折區塊交叉驗證，另用獨立錄製的 400 個切片測試。SmallCNN 的 top-1 準確率分別為 **96.8%** 和 **71.3%**。 | 論文第 2 節說明如何按按鍵、使用者及錄音場次分組，再按切片編號切成區塊。訓練與測試指令見[模型文件](model/README.md)。重跑表 1 需取得兩批原始切片及當時的模型設定。 |
-| **表 2：早期連續錄音辨識** | 在 **35 ms** 內配對預測與標註，統計正確、認錯、漏失及額外輸出。基準版與更新版使用相同的非按鍵門檻。 | 論文第 3.2 節記錄原始評估方法與結果。[同檔重播文件](docs/demo_audit.md)提供四場標註錄音的後續重播及去人聲比較。重跑表 2 需取得原始程式版本、基準版與更新版權重及評估設定。 |
-| **表 3：雙階段序列辨識** | 以最長共同子序列（LCS）計算 recall 與 precision。安靜條件下，一般按壓和輕按的 recall 分別為 **89.8%** 和 **75.7%**。 | 論文第 3.3 節說明 LCS 計分方式。重跑表 3 需取得保留測試錄音與標註、原始評估權重、評估指令及 **0 dB SNR** 混音設定。上方連結提供 Demo 權重。 |
+| 論文表格 | 主要結果 |
+|---|---|
+| **表 1：十鍵切片分類** | SmallCNN 在 1,000 個切片的五折區塊交叉驗證中達到 **96.8%** top-1 準確率，在獨立錄製的 400 個切片上達到 **71.3%**。 |
+| **表 2：早期連續錄音辨識** | 以 35 ms 為時間配對容許範圍。更新版在離線測試中正確辨識 **82.7%** 的正常按壓和 **35.3%** 的輕按。 |
+| **表 3：雙階段序列辨識** | 以最長共同子序列（LCS）計分。安靜條件下，正常按壓和輕按的 recall 分別為 **89.8%** 和 **75.7%**。 |
 
 目前的實驗證據來自單一筆電的受控錄音。跨裝置、跨使用者及不同麥克風位置的表現仍待驗證。
 
