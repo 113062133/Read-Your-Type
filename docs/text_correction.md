@@ -30,13 +30,13 @@ python scripts/download_text_model.py --profile mac
 
 POST /api/correct-text，JSON 包含 original_text、events、profile。events 每項包含 key 與 top，top 為 1 至 3 組 key/prob，prob 範圍 0 至 1。profile 為 windows 或 mac。回傳 original_text、corrected_text、model、profile。
 
-對字典不認得的小寫英文詞，SymSpell 提供最多 2 次字母編輯的相近字，保留最多 32 個整句候選。Qwen 對整句計算語言機率，配合參考 Top-3 的軟性編輯成本重新排序，允許選取 Top-3 之外的字及補回漏字。沒有字典候選時使用指令模型產生 JSON 建議。專有名詞可能被改錯，此功能以一般英文為主。
+後端直接將原始文字與逐鍵 Top-3 傳給本地 Qwen，讓模型根據英文拼字與上下文產生校正文字。提示允許補字、刪字及選擇 Top-3 之外的詞。程式只檢查輸出 JSON 格式，沒有字典候選搜尋、編輯成本排序或指定詞替換。
 
-請分開報告原始與校正後的字元錯誤率，保留隨機字串、專有名詞及未見句子作為測試資料，不能用單一句子證明改善。字典候選與語言模型都在本機運作。
+請分開報告原始與校正後的字元錯誤率，保留隨機字串、專有名詞及未見句子作為測試資料，不能用單一句子證明改善。語言模型在本機運作，校正可能改變原本意思。
 
-Windows 0.6B 實機測試，單靠生成曾輸出 `machine earning`。加入一般相近字搜尋與語言模型整句評分後，`machind earnng` 產生 `machine learning`。程式沒有寫死此替換。這是範例驗證，尚無完整測試集的改善數據。Mac 7B 設定已提供，目前依使用者指示暫停下載，未進行 Mac 實機測試。
+Windows 0.6B 的早期生成測試曾輸出 `machine earning`，效果有限。現行版本已移除字典搜尋，先交付校正介面與模型載入流程，供組員下載 Mac 7B 後驗證。Mac 7B 尚未在本機下載或執行，沒有完整測試集的改善數據。
 
-另外 `helo wrld` 產生 `hello world`，`hello world`、`meeting at 3` 保持原文；`meetng tomorow` 則產生 `meet tomorrow`，顯示模型仍可能選到其他語意合理的詞。CPU 校正需另外等待數秒，與快速／緩衝聲學辨識延遲分開計算。
+校正需另外等待模型推論，與快速／緩衝聲學辨識延遲分開計算。未下載權重時 API 回傳 503，原始辨識仍可使用。下載後先執行 `python scripts/smoke_text_correction.py mac`，再重啟後端與網頁測試。MacBook 必須使用 Apple Silicon 才能執行這個 MLX 版本。
 
 模型來源
 

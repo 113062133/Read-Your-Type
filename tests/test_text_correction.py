@@ -1,22 +1,35 @@
 import json
 import sys
 import unittest
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'model'))
-from text_correction import build_prompt, parse_output, model_directory, spelling_candidates, acoustic_cost
+from text_correction import build_prompt, parse_output, model_directory
+import text_correction
 
 
 class TextCorrectionTests(unittest.TestCase):
-    def test_candidates_extend_beyond_acoustic_top_three(self):
-        self.assertIn('machine learning', spelling_candidates('machind earnng'))
-        self.assertIn('hello world', spelling_candidates('helo wrld'))
-        self.assertEqual(spelling_candidates('hello world 123'), ['hello world 123'])
-
-    def test_acoustic_evidence_is_soft(self):
-        events = [{'key': 'd', 'top': [{'key': 'd', 'prob': .5}, {'key': 'e', 'prob': .4}]}]
-        self.assertLess(acoustic_cost('d', 'e', events), acoustic_cost('d', 'x', events))
-        self.assertGreater(acoustic_cost('d', 'learning', events), 0)
+    def test_direct_model_output_is_used_without_word_rules(self):
+        model, tokenizer = MagicMock(), MagicMock()
+        inputs = MagicMock()
+        inputs.keys.return_value = ['input_ids']
+        inputs.input_ids.shape = (1, 2)
+        tokenizer.return_value = inputs
+        tokenizer.decode.return_value = '{"corrected_text":"a model-selected phrase"}'
+        directory = MagicMock()
+        directory.__truediv__.return_value.exists.return_value = True
+        events = [{'key': 'x', 'top': [{'key': 'x', 'prob': .9}]}]
+        with patch.dict(text_correction.LOADED, {'windows': (model, tokenizer)}, clear=True), \
+             patch.object(text_correction, 'model_directory', return_value=directory), \
+             patch.dict(sys.modules, {'torch': SimpleNamespace(inference_mode=nullcontext)}):
+            result = text_correction.correct_text('x', events, 'windows')
+        self.assertEqual(result['corrected_text'], 'a model-selected phrase')
+        messages = tokenizer.apply_chat_template.call_args.args[0]
+        self.assertEqual(json.loads(messages[1]['content'])['events'], events)
+        model.generate.assert_called_once()
 
     def test_evidence_is_preserved_as_data(self):
         events = [{'key': 'd', 'top': [{'key': 'd', 'prob': .6}, {'key': 'e', 'prob': .3}]}]
