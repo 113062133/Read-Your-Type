@@ -36,7 +36,7 @@ python3.11 -m venv .venv-separation
 | [key_classifier_39_ensemble.local.pt](https://github.com/113062133/Read-Your-Type/releases/download/dev-demo-weights-v1/key_classifier_39_ensemble.local.pt) | 預測候選音訊片段對應的實體按鍵 |
 | [key_gate_binary.local.pt](https://github.com/113062133/Read-Your-Type/releases/download/dev-demo-weights-v1/key_gate_binary.local.pt) | 判斷候選片段是否包含敲擊聲，供系統決定是否保留分類結果 |
 
-這兩份檔案是雙階段 Demo 權重，可從 [GitHub Pre-release](https://github.com/113062133/Read-Your-Type/releases/tag/dev-demo-weights-v1) 下載。論文使用的錄音與標註另行保存，取得方式【待填】。打字活動偵測使用獨立權重，檔名與放置方式見[打字聲偵測文件](docs/typing_activity.md)。
+這兩份檔案是雙階段 Demo 權重，可從 [GitHub Pre-release](https://github.com/113062133/Read-Your-Type/releases/tag/dev-demo-weights-v1) 下載。論文使用的錄音與標註另行保存。打字活動偵測使用獨立權重，檔名與放置方式見[打字聲偵測文件](docs/typing_activity.md)。
 
 ### 3. 啟動並確認模型已載入
 
@@ -70,9 +70,9 @@ npm run dev
 
 | 論文表格 | 評估內容 | 重現所需資料與說明 |
 |---|---|---|
-| **表 1：十鍵切片分類** | 在 1,000 個切片上做五折區塊交叉驗證，再以獨立錄製的 400 個切片測試跨錄音表現。SmallCNN 的 top-1 準確率分別為 **96.8%** 和 **71.3%**。 | 依[模型訓練與測試文件](model/README.md)執行。精確重現需取得原始資料、各模型的參數與輸出紀錄【待填：實驗紀錄位置】。 |
-| **表 2：早期連續錄音辨識** | 以時間戳配對，統計正確、認錯、漏失和額外輸出。 | 需取得當時的程式版本、四場標註錄音及基準／更新版權重【待填：原始版本、指令與輸出】。[同檔重播文件](docs/demo_audit.md)另收錄後續重播及去人聲比較，重播數字與表 2 分開報告。 |
-| **表 3：雙階段序列辨識** | 用最長共同子序列（LCS）計算 recall 與 precision。安靜條件下，一般按壓和輕按的 recall 分別為 **89.8%** 和 **75.7%**。 | 需取得保留測試錄音、標註、對應分類器及 KeyGate 權重【待填：評估腳本、執行指令與 0 dB SNR 混音設定】。 |
+| **表 1：十鍵切片分類** | 用 1,000 個切片做五折區塊交叉驗證，另用獨立錄製的 400 個切片測試。SmallCNN 的 top-1 準確率分別為 **96.8%** 和 **71.3%**。 | 論文第 2 節說明如何按按鍵、使用者及錄音場次分組，再按切片編號切成區塊。訓練與測試指令見[模型文件](model/README.md)。重跑表 1 需取得兩批原始切片及當時的模型設定。 |
+| **表 2：早期連續錄音辨識** | 在 **35 ms** 內配對預測與標註，統計正確、認錯、漏失及額外輸出。基準版與更新版使用相同的非按鍵門檻。 | 論文第 3.2 節記錄原始評估方法與結果。[同檔重播文件](docs/demo_audit.md)提供四場標註錄音的後續重播及去人聲比較。重跑表 2 需取得原始程式版本、基準版與更新版權重及評估設定。 |
+| **表 3：雙階段序列辨識** | 以最長共同子序列（LCS）計算 recall 與 precision。安靜條件下，一般按壓和輕按的 recall 分別為 **89.8%** 和 **75.7%**。 | 論文第 3.3 節說明 LCS 計分方式。重跑表 3 需取得保留測試錄音與標註、原始評估權重、評估指令及 **0 dB SNR** 混音設定。上方連結提供 Demo 權重。 |
 
 目前的實驗證據來自單一筆電的受控錄音。跨裝置、跨使用者及不同麥克風位置的表現仍待驗證。
 
