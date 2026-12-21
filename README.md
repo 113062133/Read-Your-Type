@@ -68,7 +68,7 @@ npm run dev
 
 即時辨識由瀏覽器透過 WebSocket 將音訊送到本機推論服務。原始介面可選低延遲的 fast 或採用緩衝處理的 accurate。
 
-## 論文結果摘要
+## 報告結果摘要
 
 論文 *Read Your Type: Identifying Laptop Keystrokes from Acoustic Recordings* 分開評估切片分類與連續錄音辨識。原始錄音與標註由團隊另行保存。
 
@@ -94,17 +94,3 @@ npm run dev
 ## 團隊分工
 
 各組員的負責項目見[團隊分工表](docs/team-contributions.md)。
-
-## 開發與驗證
-
-開發工作從 dev 建立分支，完成後透過 PR 合回 dev。準備正式繳交時，再將驗證過的版本合併到 main。
-
-已安裝相應依賴後，可從專案根目錄執行下列檢查。
-
-~~~bash
-npm --prefix frontend run build
-python -m unittest discover -s tests -v
-python -m unittest discover -s model/tests -v
-~~~
-
-分支、PR 與 CI 細節見[專案架構與工作規則](docs/working_rules.md)。GitHub Actions 的安裝與測試步驟見 [CI 設定](.github/workflows/ci.yml)。
