@@ -90,6 +90,9 @@ export function RecognitionResults({ result, live = false }: { result: Recording
     setCorrecting(true)
     setCorrectionError('')
     try {
+      if (result.keys.some(k => !k.top || k.top.length < 3)) {
+        throw new Error('辨識結果缺少真實 Top-3，無法送出校正。請重新進行聲學辨識。')
+      }
       const response = await fetch('/api/correct-text', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ original_text: keysToText(result.keys.map(k => k.key)), profile,

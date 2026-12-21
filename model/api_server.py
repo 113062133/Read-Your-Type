@@ -61,7 +61,7 @@ class CorrectionGuess(BaseModel):
 
 class CorrectionEvent(BaseModel):
     key: str = Field(min_length=1, max_length=16)
-    top: list[CorrectionGuess] = Field(min_length=1, max_length=3)
+    top: list[CorrectionGuess] = Field(min_length=3, max_length=3)
 
 
 class CorrectionRequest(BaseModel):

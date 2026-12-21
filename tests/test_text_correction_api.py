@@ -12,7 +12,7 @@ class CorrectionApiTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(api_server.app)
         self.body = {'original_text': 'machind', 'events': [
-            {'key': 'd', 'top': [{'key': 'd', 'prob': .55}, {'key': 'e', 'prob': .4}]}]}
+            {'key': 'd', 'top': [{'key': 'd', 'prob': .55}, {'key': 'e', 'prob': .4}, {'key': 'r', 'prob': .03}]}]}
 
     def test_api_passes_evidence_without_classifier(self):
         with patch.object(api_server, 'correct_text', return_value={'corrected_text': 'machine'}) as infer:
@@ -22,6 +22,7 @@ class CorrectionApiTests(unittest.TestCase):
 
     def test_invalid_probabilities_and_profile(self):
         for update in [{'profile': 'other'}, {'events': []}, {'original_text': ''},
+                       {'events': [{'key': 'a', 'top': [{'key': 'a', 'prob': .9}]}]},
                        {'events': [{'key': 'a', 'top': [{'key': 'a', 'prob': 2}]}]}]:
             self.assertEqual(self.client.post('/api/correct-text', json={**self.body, **update}).status_code, 422)
 
